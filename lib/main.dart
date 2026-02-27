@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:stock_managament_app/app/modules/auth/login_view.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/bindings/send_s_m_s_binding.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/sms_translations.dart';
@@ -11,6 +12,10 @@ import 'package:stock_managament_app/app/product/theme/theme_contants.dart';
 
 Future<void> main() async {
   await AppStartInit.init();
+
+  // Ekranın kapanmasını engelle
+  WakelockPlus.enable();
+
   runApp(const MyApp());
 }
 

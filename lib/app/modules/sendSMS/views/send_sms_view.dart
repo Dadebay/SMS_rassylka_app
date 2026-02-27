@@ -4,7 +4,7 @@ import 'package:flutter_iconly/flutter_iconly.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
-import 'package:kartal/kartal.dart';
+import 'package:kartal/kartal.dart' hide FileType;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/client_model.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/clients_controller.dart';
@@ -15,6 +15,10 @@ import 'package:stock_managament_app/app/modules/sendSMS/views/search_widget.dar
 import 'package:stock_managament_app/app/product/constants/api_constants.dart';
 import 'package:stock_managament_app/constants/customWidget/constants.dart';
 import 'package:stock_managament_app/constants/customWidget/widgets.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:excel/excel.dart' as excel;
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'dart:io';
 
 class SendSMSView extends StatefulWidget {
   const SendSMSView({super.key});
@@ -37,6 +41,15 @@ class _SendSMSViewState extends State<SendSMSView> {
   void initState() {
     super.initState();
     _clientsFuture = ClientsService().getClients();
+    // Ekranın SMS gönderirken kapanmasını engelle
+    WakelockPlus.enable();
+  }
+
+  @override
+  void dispose() {
+    // Ekrandan çıkılırken wakelock'u kapat (isteğe bağlı)
+    // WakelockPlus.disable();
+    super.dispose();
   }
 
   @override
@@ -49,6 +62,42 @@ class _SendSMSViewState extends State<SendSMSView> {
         ),
         backgroundColor: kPrimaryColor2,
         actions: [
+          // Obx(() {
+          //   final count = clientsController.importedNumbers.length;
+          //   return Stack(
+          //     children: [
+          //       IconButton(
+          //         icon: const Icon(Icons.list_alt, color: Colors.white),
+          //         onPressed: () => _showImportedNumbers(),
+          //       ),
+          //       if (count > 0)
+          //         Positioned(
+          //           right: 8,
+          //           top: 8,
+          //           child: Container(
+          //             padding: EdgeInsets.all(4),
+          //             decoration: BoxDecoration(
+          //               color: Colors.red,
+          //               shape: BoxShape.circle,
+          //             ),
+          //             constraints: BoxConstraints(
+          //               minWidth: 18,
+          //               minHeight: 18,
+          //             ),
+          //             child: Text(
+          //               count > 99 ? '99+' : count.toString(),
+          //               style: TextStyle(
+          //                 color: Colors.white,
+          //                 fontSize: 10.sp,
+          //                 fontWeight: FontWeight.bold,
+          //               ),
+          //               textAlign: TextAlign.center,
+          //             ),
+          //           ),
+          //         ),
+          //     ],
+          //   );
+          // }),
           IconButton(
             icon: const Icon(Icons.settings, color: Colors.white),
             onPressed: () => _openSettingsDialog(),
@@ -70,7 +119,18 @@ class _SendSMSViewState extends State<SendSMSView> {
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(height: 10.h),
+          // FloatingActionButton(
+          //   heroTag: 'excel_import_fab',
+          //   backgroundColor: Colors.green,
+          //   onPressed: () {
+          //     _importFromExcel();
+          //   },
+          //   child: Icon(
+          //     Icons.file_upload,
+          //     color: Colors.white,
+          //   ),
+          // ),
+          // SizedBox(height: 10.h),
           FloatingActionButton(
             heroTag: 'sms_send_fab',
             backgroundColor: kPrimaryColor2,
@@ -334,8 +394,13 @@ class _SendSMSViewState extends State<SendSMSView> {
     final ValueNotifier<int> charCount = ValueNotifier(0);
     final allClients = clientsController.clients.toList();
     final selectedClients = _selectedKeys.isEmpty ? allClients : allClients.where((client) => _selectedKeys.contains(_clientKey(client))).toList();
-    final targetCount = selectedClients.where((client) => client.phone.trim().isNotEmpty).length;
-    print('📊 [DIALOG] Target count: $targetCount');
+
+    // Excel'den import edilen numaraları da dahil et
+    final importedAsClients = clientsController.importedNumbersAsClients();
+    final allTargets = [...selectedClients, ...importedAsClients];
+
+    final targetCount = allTargets.where((client) => client.phone.trim().isNotEmpty).length;
+    print('📊 [DIALOG] Target count (API + Imported): $targetCount');
 
     titleEditingController.addListener(() {
       charCount.value = titleEditingController.text.length;
@@ -589,7 +654,15 @@ class _SendSMSViewState extends State<SendSMSView> {
                                 print('🎯 [SELECT] Selected keys: $_selectedKeys');
                                 final selectedClients = _selectedKeys.isEmpty ? allClients : allClients.where((client) => _selectedKeys.contains(_clientKey(client))).toList();
                                 print('👥 [SELECT] Selected clients count: ${selectedClients.length}');
-                                final clientsWithPhone = selectedClients.where((client) => client.phone.trim().isNotEmpty).toList();
+
+                                // Excel'den import edilen numaraları da ekle
+                                final importedAsClients = clientsController.importedNumbersAsClients();
+                                print('📥 [IMPORT] Imported numbers count: ${importedAsClients.length}');
+
+                                // Tüm numaraları birleştir
+                                final allTargets = [...selectedClients, ...importedAsClients];
+
+                                final clientsWithPhone = allTargets.where((client) => client.phone.trim().isNotEmpty).toList();
                                 print('📞 [PHONE] Clients with phone: ${clientsWithPhone.length}');
                                 for (int i = 0; i < clientsWithPhone.length; i++) {
                                   print('  [$i] ${clientsWithPhone[i].name} - ${clientsWithPhone[i].phone}');
@@ -1398,6 +1471,203 @@ class _SendSMSViewState extends State<SendSMSView> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Excel'den numara import etme
+  Future<void> _importFromExcel() async {
+    try {
+      // Dosya seçici aç
+      FilePickerResult? result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx', 'xls'],
+      );
+
+      if (result == null || result.files.single.path == null) {
+        return; // Kullanıcı iptal etti
+      }
+
+      final file = File(result.files.single.path!);
+      final bytes = file.readAsBytesSync();
+      final excelFile = excel.Excel.decodeBytes(bytes);
+
+      List<String> numbers = [];
+
+      // Tüm sheet'leri oku
+      for (var table in excelFile.tables.keys) {
+        final sheet = excelFile.tables[table];
+        if (sheet == null) continue;
+
+        // Her satırı oku
+        for (var row in sheet.rows) {
+          for (var cell in row) {
+            if (cell?.value != null) {
+              final value = cell!.value.toString().trim();
+              // Sadece rakamlardan oluşan veya + ile başlayan değerleri al
+              if (value.isNotEmpty && (RegExp(r'^\+?\d+$').hasMatch(value))) {
+                numbers.add(value);
+              }
+            }
+          }
+        }
+      }
+
+      if (numbers.isEmpty) {
+        Get.snackbar(
+          'error_title'.tr,
+          'import_error'.tr,
+          backgroundColor: Colors.red,
+          colorText: Colors.white,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        return;
+      }
+
+      // Controller'a ekle
+      clientsController.addImportedNumbers(numbers);
+
+      // Başarı mesajı
+      Get.snackbar(
+        'done'.tr,
+        'import_success'.trParams({'1': numbers.length.toString()}),
+        backgroundColor: Colors.green,
+        colorText: Colors.white,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+
+      setState(() {}); // UI'ı güncelle
+    } catch (e) {
+      print('Excel import error: $e');
+      Get.snackbar(
+        'error_title'.tr,
+        'import_error'.tr,
+        backgroundColor: Colors.red,
+        colorText: Colors.white,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  /// Import edilmiş numaraları göster
+  void _showImportedNumbers() {
+    Get.dialog(
+      Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          constraints: BoxConstraints(maxHeight: Get.height * 0.7, maxWidth: Get.width * 0.9),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
+                decoration: BoxDecoration(
+                  color: kPrimaryColor2,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.list_alt, color: Colors.white, size: 24.sp),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: Text(
+                        'imported_numbers'.tr,
+                        style: TextStyle(color: Colors.white, fontSize: 18.sp, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => Get.back(),
+                      child: Icon(Icons.close, color: Colors.white, size: 22.sp),
+                    ),
+                  ],
+                ),
+              ),
+              Obx(() {
+                final numbers = clientsController.importedNumbers;
+                if (numbers.isEmpty) {
+                  return Padding(
+                    padding: EdgeInsets.all(40.w),
+                    child: Column(
+                      children: [
+                        Icon(Icons.inbox, size: 64.sp, color: Colors.grey.shade300),
+                        SizedBox(height: 16.h),
+                        Text(
+                          'no_imported_numbers'.tr,
+                          style: TextStyle(color: Colors.grey.shade600, fontSize: 14.sp),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return Expanded(
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.all(16.w),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${numbers.length} ${'users'.tr}',
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.sp),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () {
+                                Get.back();
+                                Get.defaultDialog(
+                                  title: 'clear_all'.tr,
+                                  middleText: '${'clear_all'.tr}?',
+                                  textConfirm: 'yes'.tr,
+                                  textCancel: 'cancel'.tr,
+                                  confirmTextColor: Colors.white,
+                                  onConfirm: () {
+                                    clientsController.clearAllImportedNumbers();
+                                    Get.back();
+                                  },
+                                );
+                              },
+                              icon: Icon(Icons.delete_sweep, size: 18.sp, color: Colors.red),
+                              label: Text('clear_all'.tr, style: TextStyle(color: Colors.red, fontSize: 12.sp)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView.separated(
+                          padding: EdgeInsets.symmetric(horizontal: 16.w),
+                          itemCount: numbers.length,
+                          separatorBuilder: (_, __) => Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final number = numbers[index];
+                            return ListTile(
+                              contentPadding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                              leading: CircleAvatar(
+                                backgroundColor: kPrimaryColor2.withOpacity(0.1),
+                                child: Icon(Icons.phone, color: kPrimaryColor2, size: 20.sp),
+                              ),
+                              title: Text(
+                                number,
+                                style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w500),
+                              ),
+                              trailing: IconButton(
+                                icon: Icon(Icons.delete, color: Colors.red.shade400, size: 20.sp),
+                                onPressed: () {
+                                  clientsController.deleteImportedNumber(number);
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
         ),
       ),
     );
