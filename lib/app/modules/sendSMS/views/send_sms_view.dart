@@ -12,6 +12,7 @@ import 'package:stock_managament_app/app/modules/sendSMS/controllers/clients_ser
 import 'package:stock_managament_app/app/modules/sendSMS/models/sms_send_status.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/views/client_card.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/views/search_widget.dart';
+import 'package:stock_managament_app/app/product/constants/api_constants.dart';
 import 'package:stock_managament_app/constants/customWidget/constants.dart';
 import 'package:stock_managament_app/constants/customWidget/widgets.dart';
 
@@ -48,6 +49,10 @@ class _SendSMSViewState extends State<SendSMSView> {
         ),
         backgroundColor: kPrimaryColor2,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.settings, color: Colors.white),
+            onPressed: () => _openSettingsDialog(),
+          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.language, color: Colors.white),
             onSelected: (langCode) {
@@ -1260,5 +1265,141 @@ class _SendSMSViewState extends State<SendSMSView> {
       default:
         return 'Hazir';
     }
+  }
+
+  void _openSettingsDialog() {
+    final clientsUrlController = TextEditingController(text: ApiConstants.clientsUrl);
+
+    Get.dialog(
+      Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
+              decoration: BoxDecoration(
+                color: kPrimaryColor2,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.settings, color: Colors.white, size: 24.sp),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Text(
+                      'Sazlamalar',
+                      style: TextStyle(color: Colors.white, fontSize: 18.sp, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => Get.back(),
+                    child: Icon(Icons.close, color: Colors.white, size: 22.sp),
+                  ),
+                ],
+              ),
+            ),
+            // Body
+            Padding(
+              padding: EdgeInsets.all(20.w),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Müşderi API URL',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.sp, color: Colors.black87),
+                  ),
+                  SizedBox(height: 8.h),
+                  TextField(
+                    controller: clientsUrlController,
+                    maxLines: 4,
+                    style: TextStyle(fontSize: 13.sp, color: Colors.black87),
+                    decoration: InputDecoration(
+                      hintText: 'http://IP:PORT/clients/',
+                      hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13.sp),
+                      filled: true,
+                      fillColor: Colors.grey.shade50,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey.shade300),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey.shade300),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: kPrimaryColor2, width: 2),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 6.h),
+                  Text(
+                    'Häzirki: ${ApiConstants.clientsUrl}',
+                    style: TextStyle(fontSize: 11.sp, color: Colors.grey.shade500),
+                  ),
+                  SizedBox(height: 24.h),
+
+                  // Buttons
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () {
+                            clientsUrlController.text = ApiConstants.defaultClientsUrl;
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.grey.shade700,
+                            side: BorderSide(color: Colors.grey.shade300),
+                            padding: EdgeInsets.symmetric(vertical: 14.h),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: Text('Başdaky', style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            await ApiConstants.setClientsUrl(clientsUrlController.text);
+                            Get.back();
+                            setState(() {
+                              _clientsFuture = ClientsService().getClients();
+                            });
+                            showSnackBar(
+                              'Üstünlik',
+                              'URL üstünlikli ýatda saklandy',
+                              Colors.green,
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kPrimaryColor2,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(vertical: 14.h),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            elevation: 0,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.save, size: 18.sp),
+                              SizedBox(width: 8.w),
+                              Text('Ýatda sakla', style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

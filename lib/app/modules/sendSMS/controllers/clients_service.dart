@@ -1,17 +1,17 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/client_model.dart';
+import 'package:stock_managament_app/app/product/constants/api_constants.dart';
 
 class ClientsService {
-  static const String _clientsUrl = 'http://216.250.14.110:8000/clients/';
-
   Future<List<ClientModel>> getClients() async {
     print('\n🔍 [CLIENTS] ===== Fetching Clients =====');
-    print('🔍 [CLIENTS] URL: $_clientsUrl');
+    final clientsUrl = ApiConstants.clientsUrl;
+    print('🔍 [CLIENTS] URL: $clientsUrl');
 
     try {
       final response = await http.get(
-        Uri.parse(_clientsUrl),
+        Uri.parse(clientsUrl),
         headers: {'Content-Type': 'application/json'},
       ).timeout(const Duration(seconds: 15));
 
