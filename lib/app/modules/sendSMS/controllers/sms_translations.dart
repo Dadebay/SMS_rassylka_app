@@ -59,6 +59,8 @@ class SmsTranslations extends Translations {
           'import_success': '%s nomer import edildi',
           'import_error': 'Import edilende ýalňyşlyk',
           'select_excel_file': 'Excel faýlyny saýlaň',
+          'import_from_excel_title': 'Excel-den nomerleri import ediň',
+          'import_from_excel_hint': 'Nomer ýok. Ýaşyl düwmä basyp Excel faýlyndan nomerleri goşuň',
         },
         'ru': {
           'app_title': 'Отправка SMS',
@@ -115,6 +117,8 @@ class SmsTranslations extends Translations {
           'import_success': 'Импортировано %s номеров',
           'import_error': 'Ошибка при импорте',
           'select_excel_file': 'Выберите файл Excel',
+          'import_from_excel_title': 'Импорт номеров из Excel',
+          'import_from_excel_hint': 'Номеров нет. Нажмите зелёную кнопку, чтобы добавить номера из Excel',
         },
         'en': {
           'app_title': 'Send SMS',
@@ -171,6 +175,8 @@ class SmsTranslations extends Translations {
           'import_success': 'Imported %s numbers',
           'import_error': 'Error importing',
           'select_excel_file': 'Select Excel file',
+          'import_from_excel_title': 'Import numbers from Excel',
+          'import_from_excel_hint': 'No numbers. Press the green button to add numbers from an Excel file',
         },
       };
 }

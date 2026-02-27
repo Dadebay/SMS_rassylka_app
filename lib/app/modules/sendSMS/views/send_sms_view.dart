@@ -8,7 +8,6 @@ import 'package:kartal/kartal.dart' hide FileType;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/client_model.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/clients_controller.dart';
-import 'package:stock_managament_app/app/modules/sendSMS/controllers/clients_service.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/models/sms_send_status.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/views/client_card.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/views/search_widget.dart';
@@ -32,7 +31,6 @@ class _SendSMSViewState extends State<SendSMSView> {
   TextEditingController searchEditingController = TextEditingController();
   final Map<String, SmsSendStatus> _sendStatus = {};
   final Set<String> _selectedKeys = {};
-  late final Future<List<ClientModel>> _clientsFuture;
 
   // 🧪 TEST MODE - Set to false for production
   bool _testMode = false; // Test modunu aktif/pasif yapmak için
@@ -40,9 +38,17 @@ class _SendSMSViewState extends State<SendSMSView> {
   @override
   void initState() {
     super.initState();
-    _clientsFuture = ClientsService().getClients();
     // Ekranın SMS gönderirken kapanmasını engelle
-    WakelockPlus.enable();
+    _enableWakelock();
+  }
+
+  Future<void> _enableWakelock() async {
+    try {
+      await WakelockPlus.enable();
+    } catch (e) {
+      // Wakelock hatası - kritik değil, devam edebiliriz
+      print('⚠️ Wakelock enable failed: $e');
+    }
   }
 
   @override
@@ -62,46 +68,46 @@ class _SendSMSViewState extends State<SendSMSView> {
         ),
         backgroundColor: kPrimaryColor2,
         actions: [
-          // Obx(() {
-          //   final count = clientsController.importedNumbers.length;
-          //   return Stack(
-          //     children: [
-          //       IconButton(
-          //         icon: const Icon(Icons.list_alt, color: Colors.white),
-          //         onPressed: () => _showImportedNumbers(),
-          //       ),
-          //       if (count > 0)
-          //         Positioned(
-          //           right: 8,
-          //           top: 8,
-          //           child: Container(
-          //             padding: EdgeInsets.all(4),
-          //             decoration: BoxDecoration(
-          //               color: Colors.red,
-          //               shape: BoxShape.circle,
-          //             ),
-          //             constraints: BoxConstraints(
-          //               minWidth: 18,
-          //               minHeight: 18,
-          //             ),
-          //             child: Text(
-          //               count > 99 ? '99+' : count.toString(),
-          //               style: TextStyle(
-          //                 color: Colors.white,
-          //                 fontSize: 10.sp,
-          //                 fontWeight: FontWeight.bold,
-          //               ),
-          //               textAlign: TextAlign.center,
-          //             ),
-          //           ),
-          //         ),
-          //     ],
-          //   );
-          // }),
-          IconButton(
-            icon: const Icon(Icons.settings, color: Colors.white),
-            onPressed: () => _openSettingsDialog(),
-          ),
+          Obx(() {
+            final count = clientsController.importedNumbers.length;
+            return Stack(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.list_alt, color: Colors.white),
+                  onPressed: () => _showImportedNumbers(),
+                ),
+                if (count > 0)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Container(
+                      padding: EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                      ),
+                      constraints: BoxConstraints(
+                        minWidth: 18,
+                        minHeight: 18,
+                      ),
+                      child: Text(
+                        count > 99 ? '99+' : count.toString(),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.sp,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }),
+          // IconButton(
+          //   icon: const Icon(Icons.settings, color: Colors.white),
+          //   onPressed: () => _openSettingsDialog(),
+          // ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.language, color: Colors.white),
             onSelected: (langCode) {
@@ -119,18 +125,18 @@ class _SendSMSViewState extends State<SendSMSView> {
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // FloatingActionButton(
-          //   heroTag: 'excel_import_fab',
-          //   backgroundColor: Colors.green,
-          //   onPressed: () {
-          //     _importFromExcel();
-          //   },
-          //   child: Icon(
-          //     Icons.file_upload,
-          //     color: Colors.white,
-          //   ),
-          // ),
-          // SizedBox(height: 10.h),
+          FloatingActionButton(
+            heroTag: 'excel_import_fab',
+            backgroundColor: Colors.green,
+            onPressed: () {
+              _importFromExcel();
+            },
+            child: Icon(
+              Icons.file_upload,
+              color: Colors.white,
+            ),
+          ),
+          SizedBox(height: 10.h),
           FloatingActionButton(
             heroTag: 'sms_send_fab',
             backgroundColor: kPrimaryColor2,
@@ -157,90 +163,135 @@ class _SendSMSViewState extends State<SendSMSView> {
         ],
       ),
       backgroundColor: Colors.white,
-      body: FutureBuilder<List<ClientModel>>(
-        future: _clientsFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return spinKit();
-          } else if (snapshot.hasError) {
-            return errorData();
-          } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return emptyData();
-          }
-          clientsController.clients.assignAll(snapshot.data!);
-          return SafeArea(
-            child: Column(
-              children: [
-                SearchWidget(
-                  controller: searchEditingController,
-                  onChanged: (value) {
-                    clientsController.onSearchTextChanged(value);
-                    setState(() {});
-                  },
-                  onClear: () {
-                    searchEditingController.clear();
-                    clientsController.searchResult.clear();
-                    setState(() {});
-                  },
-                ),
-                Padding(
-                  padding: context.padding.horizontalNormal,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _selectedKeys.isEmpty ? 'no_selected'.tr : '${'selected'.tr}: ${_selectedKeys.length}',
-                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.sp, color: Colors.grey.shade700),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => _selectAll(),
-                        child: Text('select_all'.tr, style: TextStyle(color: kPrimaryColor2, fontSize: 12.sp)),
-                      ),
-                      TextButton(
-                        onPressed: () => _clearSelection(),
-                        child: Text('clear'.tr, style: TextStyle(color: Colors.grey.shade600, fontSize: 12.sp)),
-                      ),
-                    ],
+      body: SafeArea(
+        child: Column(
+          children: [
+            SearchWidget(
+              controller: searchEditingController,
+              onChanged: (value) {
+                clientsController.onSearchTextChanged(value);
+                setState(() {});
+              },
+              onClear: () {
+                searchEditingController.clear();
+                clientsController.searchResult.clear();
+                setState(() {});
+              },
+            ),
+            Padding(
+              padding: context.padding.horizontalNormal,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _selectedKeys.isEmpty ? 'no_selected'.tr : '${'selected'.tr}: ${_selectedKeys.length}',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.sp, color: Colors.grey.shade700),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: Obx(() {
-                    final isSearching = searchEditingController.text.isNotEmpty;
-                    final hasResult = clientsController.searchResult.isNotEmpty;
-                    final displayList = (isSearching && hasResult) ? clientsController.searchResult.toList() : clientsController.clients.toList();
+                  TextButton(
+                    onPressed: () => _selectAll(),
+                    child: Text('select_all'.tr, style: TextStyle(color: kPrimaryColor2, fontSize: 12.sp)),
+                  ),
+                  TextButton(
+                    onPressed: () => _clearSelection(),
+                    child: Text('clear'.tr, style: TextStyle(color: Colors.grey.shade600, fontSize: 12.sp)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Obx(() {
+                // Sadece Excel'den import edilen numaraları göster
+                final importedClients = clientsController.importedNumbersAsClients();
 
-                    if (isSearching && !hasResult) return emptyData();
+                if (importedClients.isEmpty) {
+                  return Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.file_upload, size: 80.sp, color: Colors.grey.shade300),
+                        SizedBox(height: 16.h),
+                        Text(
+                          'import_from_excel_title'.tr,
+                          style: TextStyle(
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                        SizedBox(height: 8.h),
+                        Text(
+                          'import_from_excel_hint'.tr,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13.sp,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
 
-                    return ListView.separated(
-                      padding: context.padding.horizontalNormal + context.padding.onlyBottomHigh,
-                      itemCount: displayList.length,
-                      separatorBuilder: (context, index) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final client = displayList[index];
-                        final key = _clientKey(client);
-                        final isSelected = _selectedKeys.contains(key);
-                        return GestureDetector(
-                          onLongPress: () => _toggleSelection(client),
-                          onTap: () {
-                            if (_selectedKeys.isNotEmpty) _toggleSelection(client);
-                          },
-                          child: ClientCard(
+                return ListView.separated(
+                  padding: context.padding.horizontalNormal + context.padding.onlyBottomHigh,
+                  itemCount: importedClients.length,
+                  separatorBuilder: (context, index) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final client = importedClients[index];
+                    final key = _clientKey(client);
+                    final isSelected = _selectedKeys.contains(key);
+
+                    return GestureDetector(
+                      onLongPress: () => _toggleSelection(client),
+                      onTap: () {
+                        if (_selectedKeys.isNotEmpty) _toggleSelection(client);
+                      },
+                      child: Stack(
+                        children: [
+                          ClientCard(
                             client: client,
-                            index: (displayList.length - index).toString(),
+                            index: (importedClients.length - index).toString(),
                             sendStatus: _sendStatus[key],
                             isSelected: isSelected,
                           ),
-                        );
-                      },
+                          // Excel import badge
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Container(
+                              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                              decoration: BoxDecoration(
+                                color: Colors.green,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.file_download, color: Colors.white, size: 12.sp),
+                                  SizedBox(width: 4.w),
+                                  Text(
+                                    'Excel',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.sp,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     );
-                  }),
-                ),
-              ],
+                  },
+                );
+              }),
             ),
-          );
-        },
+          ],
+        ),
       ),
     );
   }
@@ -257,8 +308,9 @@ class _SendSMSViewState extends State<SendSMSView> {
   }
 
   void _selectAll() {
-    final clients = clientsController.clients.toList();
-    final clientsWithPhone = clients.where((client) => client.phone.trim().isNotEmpty).toList();
+    // Sadece Excel'den import edilen numaraları seç
+    final importedClients = clientsController.importedNumbersAsClients();
+    final clientsWithPhone = importedClients.where((client) => client.phone.trim().isNotEmpty).toList();
     setState(() {
       _selectedKeys.clear();
       _selectedKeys.addAll(clientsWithPhone.map(_clientKey));
@@ -392,15 +444,15 @@ class _SendSMSViewState extends State<SendSMSView> {
     TextEditingController titleEditingController = TextEditingController();
     FocusNode focusNode = FocusNode();
     final ValueNotifier<int> charCount = ValueNotifier(0);
-    final allClients = clientsController.clients.toList();
-    final selectedClients = _selectedKeys.isEmpty ? allClients : allClients.where((client) => _selectedKeys.contains(_clientKey(client))).toList();
 
-    // Excel'den import edilen numaraları da dahil et
+    // Sadece Excel'den import edilen numaraları kullan
     final importedAsClients = clientsController.importedNumbersAsClients();
-    final allTargets = [...selectedClients, ...importedAsClients];
 
-    final targetCount = allTargets.where((client) => client.phone.trim().isNotEmpty).length;
-    print('📊 [DIALOG] Target count (API + Imported): $targetCount');
+    // Eğer seçili varsa sadece seçilileri, yoksa tümünü al
+    final selectedImported = _selectedKeys.isEmpty ? importedAsClients : importedAsClients.where((client) => _selectedKeys.contains(_clientKey(client))).toList();
+
+    final targetCount = selectedImported.where((client) => client.phone.trim().isNotEmpty).length;
+    print('📊 [DIALOG] Target count (Imported only): $targetCount');
 
     titleEditingController.addListener(() {
       charCount.value = titleEditingController.text.length;
@@ -649,20 +701,15 @@ class _SendSMSViewState extends State<SendSMSView> {
                                   return;
                                 }
 
-                                final allClients = clientsController.clients.toList();
-                                print('👥 [TOTAL] All clients count: ${allClients.length}');
-                                print('🎯 [SELECT] Selected keys: $_selectedKeys');
-                                final selectedClients = _selectedKeys.isEmpty ? allClients : allClients.where((client) => _selectedKeys.contains(_clientKey(client))).toList();
-                                print('👥 [SELECT] Selected clients count: ${selectedClients.length}');
-
-                                // Excel'den import edilen numaraları da ekle
+                                // Sadece Excel'den import edilen numaraları kullan
                                 final importedAsClients = clientsController.importedNumbersAsClients();
                                 print('📥 [IMPORT] Imported numbers count: ${importedAsClients.length}');
 
-                                // Tüm numaraları birleştir
-                                final allTargets = [...selectedClients, ...importedAsClients];
+                                // Eğer seçili varsa sadece seçilileri, yoksa tümünü al
+                                final selectedImported = _selectedKeys.isEmpty ? importedAsClients : importedAsClients.where((client) => _selectedKeys.contains(_clientKey(client))).toList();
+                                print('🎯 [SELECT] Selected imported count: ${selectedImported.length}');
 
-                                final clientsWithPhone = allTargets.where((client) => client.phone.trim().isNotEmpty).toList();
+                                final clientsWithPhone = selectedImported.where((client) => client.phone.trim().isNotEmpty).toList();
                                 print('📞 [PHONE] Clients with phone: ${clientsWithPhone.length}');
                                 for (int i = 0; i < clientsWithPhone.length; i++) {
                                   print('  [$i] ${clientsWithPhone[i].name} - ${clientsWithPhone[i].phone}');
@@ -795,9 +842,10 @@ class _SendSMSViewState extends State<SendSMSView> {
   }
 
   void _openStatusList() {
-    final clients = clientsController.clients.toList();
+    // Sadece Excel'den import edilen numaraları göster
+    final clients = clientsController.importedNumbersAsClients();
     if (clients.isEmpty) {
-      showSnackBar('Info', 'No clients', Colors.orange);
+      showSnackBar('Info', 'No imported numbers', Colors.orange);
       return;
     }
     int sentCount = 0;
@@ -1439,9 +1487,7 @@ class _SendSMSViewState extends State<SendSMSView> {
                           onPressed: () async {
                             await ApiConstants.setClientsUrl(clientsUrlController.text);
                             Get.back();
-                            setState(() {
-                              _clientsFuture = ClientsService().getClients();
-                            });
+                            // Backend kullanmıyoruz, sadece Excel
                             showSnackBar(
                               'Üstünlik',
                               'URL üstünlikli ýatda saklandy',
@@ -1489,11 +1535,37 @@ class _SendSMSViewState extends State<SendSMSView> {
         return; // Kullanıcı iptal etti
       }
 
+      // Loading dialog göster
+      Get.dialog(
+        WillPopScope(
+          onWillPop: () async => false,
+          child: Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            child: Padding(
+              padding: EdgeInsets.all(24.w),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: kPrimaryColor2),
+                  SizedBox(height: 20.h),
+                  Text(
+                    'Excel dosyası okunuyor...',
+                    style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        barrierDismissible: false,
+      );
+
       final file = File(result.files.single.path!);
       final bytes = file.readAsBytesSync();
       final excelFile = excel.Excel.decodeBytes(bytes);
 
       List<String> numbers = [];
+      Set<String> uniqueNumbers = {}; // Duplicate kontrolü için
 
       // Tüm sheet'leri oku
       for (var table in excelFile.tables.keys) {
@@ -1508,16 +1580,20 @@ class _SendSMSViewState extends State<SendSMSView> {
               // Sadece rakamlardan oluşan veya + ile başlayan değerleri al
               if (value.isNotEmpty && (RegExp(r'^\+?\d+$').hasMatch(value))) {
                 numbers.add(value);
+                uniqueNumbers.add(value);
               }
             }
           }
         }
       }
 
+      // Loading dialog'u kapat
+      Get.back();
+
       if (numbers.isEmpty) {
         Get.snackbar(
           'error_title'.tr,
-          'import_error'.tr,
+          'Excel dosyasında telefon numarası bulunamadı',
           backgroundColor: Colors.red,
           colorText: Colors.white,
           snackPosition: SnackPosition.BOTTOM,
@@ -1525,24 +1601,38 @@ class _SendSMSViewState extends State<SendSMSView> {
         return;
       }
 
-      // Controller'a ekle
-      clientsController.addImportedNumbers(numbers);
+      // Duplicate sayısını hesapla
+      final duplicateCount = numbers.length - uniqueNumbers.length;
+
+      // Controller'a ekle (duplicate'leri filtrele)
+      clientsController.addImportedNumbers(uniqueNumbers.toList());
 
       // Başarı mesajı
+      String message = '${uniqueNumbers.length} numara import edildi';
+      if (duplicateCount > 0) {
+        message += '\n$duplicateCount tekrarlayan numara elendi';
+      }
+
       Get.snackbar(
         'done'.tr,
-        'import_success'.trParams({'1': numbers.length.toString()}),
+        message,
         backgroundColor: Colors.green,
         colorText: Colors.white,
         snackPosition: SnackPosition.BOTTOM,
+        duration: Duration(seconds: 3),
       );
 
       setState(() {}); // UI'ı güncelle
     } catch (e) {
+      // Loading dialog açıksa kapat
+      if (Get.isDialogOpen ?? false) {
+        Get.back();
+      }
+
       print('Excel import error: $e');
       Get.snackbar(
         'error_title'.tr,
-        'import_error'.tr,
+        'Excel dosyası okunamadı. Lütfen geçerli bir Excel dosyası seçin.',
         backgroundColor: Colors.red,
         colorText: Colors.white,
         snackPosition: SnackPosition.BOTTOM,

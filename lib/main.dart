@@ -14,7 +14,12 @@ Future<void> main() async {
   await AppStartInit.init();
 
   // Ekranın kapanmasını engelle
-  WakelockPlus.enable();
+  try {
+    await WakelockPlus.enable();
+  } catch (e) {
+    // Wakelock hatası - kritik değil, devam edebiliriz
+    print('⚠️ Wakelock enable failed: $e');
+  }
 
   runApp(const MyApp());
 }
