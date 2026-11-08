@@ -175,7 +175,6 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
   int otpOffset = 0;
   int userOffset = 0;
   int userTotal = 0;
-  int simSlot = 0;
   bool otpHasMore = false;
   bool userHasMore = false;
   bool loadingOtp = false;
@@ -192,7 +191,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: _paper,
       statusBarIconBrightness: Brightness.dark,
-      systemNavigationBarColor: _paper,
+      systemNavigationBarColor: Colors.white,
       systemNavigationBarIconBrightness: Brightness.dark,
     ));
     WidgetsBinding.instance.addObserver(this);
@@ -348,7 +347,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
           '/sms/campaigns', {'requestId': _newRequestId(), 'message': text});
       message.clear();
       await loadDashboard();
-      runner.start(selectedSim: simSlot);
+      runner.start();
     } catch (error) {
       showError(error);
     } finally {
@@ -364,7 +363,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
           .post('/sms/campaigns/${campaign.id}/state', {'state': state});
       if (state == 'paused') runner.stop();
       await loadDashboard();
-      if (state == 'active') runner.start(selectedSim: simSlot);
+      if (state == 'active') runner.start();
     } catch (error) {
       showError(error);
     }
@@ -374,12 +373,11 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _paper,
+      bottomNavigationBar: _bottomNav(),
       body: SafeArea(
           child: Column(children: [
-        _header(),
         _quota(),
         if (loadError != null) _loadError(),
-        _tabs(),
         Expanded(
             child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 180),
@@ -413,109 +411,75 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
         ]),
       );
 
-  Widget _header() => Padding(
-        padding: const EdgeInsets.fromLTRB(23, 19, 20, 14),
-        child: Row(children: [
-          ClipRRect(
-              borderRadius: BorderRadius.circular(11),
-              child: Image.asset('assets/brand/logo-dark.png',
-                  width: 42, height: 42)),
-          const SizedBox(width: 12),
-          const Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text('ATELYAM OTP',
-                    style: TextStyle(
-                        color: _forest,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -.5)),
-                Text('SMS gönderim merkezi',
-                    style: TextStyle(color: _muted, fontSize: 12)),
-              ])),
-          PopupMenuButton<int>(
-              tooltip: 'Gönderici SIM',
-              icon: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedSimcard01,
-                  color: _forest,
-                  size: 18),
-              onSelected: (value) => setState(() => simSlot = value),
-              itemBuilder: (_) => [
-                    CheckedPopupMenuItem(
-                        value: 0,
-                        checked: simSlot == 0,
-                        child: const Text('Varsayılan SIM')),
-                    CheckedPopupMenuItem(
-                        value: 1,
-                        checked: simSlot == 1,
-                        child: const Text('SIM 1')),
-                    CheckedPopupMenuItem(
-                        value: 2,
-                        checked: simSlot == 2,
-                        child: const Text('SIM 2')),
-                  ]),
-        ]),
-      );
-
   Widget _quota() {
     final info = dashboard;
     final used = info?.usedThisHour ?? 0;
     final remaining = info?.remainingThisHour ?? 50;
     final progress = (used / 50).clamp(0.0, 1.0);
     return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 19),
-      padding: const EdgeInsets.fromLTRB(21, 19, 21, 17),
+      margin: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+      padding: const EdgeInsets.fromLTRB(17, 13, 17, 12),
       decoration: BoxDecoration(
-          color: _forest,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x1C102B20), blurRadius: 18, offset: Offset(0, 8))
-          ]),
+        color: _forest,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x16102B20), blurRadius: 12, offset: Offset(0, 5)),
+        ],
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           Expanded(
-              child: Text('Saatlik SMS hakkı',
-                  style: TextStyle(color: Color(0xFFC5D9C9), fontSize: 13))),
-          HugeIcon(icon: HugeIcons.strokeRoundedFlash, color: _mint, size: 17),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Saatlik SMS hakkı',
+                  style: TextStyle(color: Color(0xFFC5D9C9), fontSize: 12)),
+              const SizedBox(height: 2),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('$remaining',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 32,
+                        height: 1,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -1)),
+                const Padding(
+                  padding: EdgeInsets.only(left: 5, bottom: 2),
+                  child: Text('/ 50 kaldı',
+                      style: TextStyle(color: Color(0xFFA7C0AE), fontSize: 12)),
+                ),
+              ]),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            const HugeIcon(
+                icon: HugeIcons.strokeRoundedFlash, color: _mint, size: 16),
+            const SizedBox(height: 7),
+            Text('$used gönderim',
+                style: const TextStyle(color: _mint, fontSize: 11)),
+          ]),
         ]),
-        const SizedBox(height: 2),
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('$remaining',
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 51,
-                  height: 1,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -2)),
-          const Padding(
-              padding: EdgeInsets.only(bottom: 5, left: 7),
-              child: Text('/ 50 kaldı',
-                  style: TextStyle(color: Color(0xFFA7C0AE), fontSize: 13))),
-          const Spacer(),
-          Text('$used gönderim',
-              style: const TextStyle(color: _mint, fontSize: 12)),
-        ]),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 7,
-                backgroundColor: const Color(0xFF315441),
-                valueColor: const AlwaysStoppedAnimation(_mint))),
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 4,
+            backgroundColor: const Color(0xFF315441),
+            valueColor: const AlwaysStoppedAnimation(_mint),
+          ),
+        ),
         if (info?.nextAvailableAt != null && remaining == 0)
           Padding(
-            padding: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(
                 'Yeni hak: ${DateFormat('HH:mm').format(info!.nextAvailableAt!)}',
-                style: const TextStyle(color: _mint, fontSize: 12)),
+                style: const TextStyle(color: _mint, fontSize: 11)),
           ),
         if (runner.running || runner.waiting || runner.status.isNotEmpty) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Container(height: 1, color: const Color(0xFF345540)),
-          const SizedBox(height: 11),
+          const SizedBox(height: 8),
           Row(children: [
             HugeIcon(
                 icon: runner.running
@@ -527,13 +491,14 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                 size: 16),
             const SizedBox(width: 8),
             Expanded(
-                child: Text(
-                    runner.currentPhone.isEmpty
-                        ? runner.status
-                        : '${runner.status} · ${runner.currentPhone}',
-                    maxLines: 2,
-                    style: const TextStyle(
-                        color: Color(0xFFD5E8D8), fontSize: 11))),
+              child: Text(
+                runner.currentPhone.isEmpty
+                    ? runner.status
+                    : '${runner.status} · ${runner.currentPhone}',
+                maxLines: 2,
+                style: const TextStyle(color: Color(0xFFD5E8D8), fontSize: 11),
+              ),
+            ),
             if (runner.running || runner.waiting)
               TextButton(
                   onPressed: runner.stop,
@@ -545,51 +510,71 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _tabs() {
+  Widget _bottomNav() {
     final labels = ['OTP kodları', 'Toplu SMS', 'Kullanıcılar'];
     final icons = [
       HugeIcons.strokeRoundedKey01,
       HugeIcons.strokeRoundedSend,
-      HugeIcons.strokeRoundedUserGroup
+      HugeIcons.strokeRoundedUserGroup,
     ];
-    return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Row(children: [
-          for (var index = 0; index < labels.length; index++)
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(right: index == 2 ? 0 : 6),
-                child: InkWell(
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: _line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 70,
+          child: Row(children: [
+            for (var index = 0; index < labels.length; index++)
+              Expanded(
+                child: Semantics(
+                  selected: tab == index,
+                  label: labels[index],
+                  child: InkWell(
                     onTap: () {
                       setState(() => tab = index);
+                      if (index == 0) loadOtps(reset: true);
                       if (index == 2) loadUsers(reset: true);
                     },
-                    borderRadius: BorderRadius.circular(12),
-                    child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        decoration: BoxDecoration(
-                            color: tab == index ? _forest : Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border:
-                                tab == index ? null : Border.all(color: _line)),
-                        child: Column(children: [
-                          HugeIcon(
-                              icon: icons[index],
-                              size: 16,
-                              color: tab == index ? _mint : _muted),
-                          const SizedBox(height: 4),
-                          Text(labels[index],
-                              maxLines: 1,
-                              style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color:
-                                      tab == index ? Colors.white : _forest)),
-                        ]))),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 54,
+                          height: 30,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: tab == index ? _mint : Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: HugeIcon(
+                            icon: icons[index],
+                            size: 19,
+                            color: tab == index ? _forest : _muted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(labels[index],
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: tab == index
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: tab == index ? _forest : _muted,
+                            )),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-        ]));
+          ]),
+        ),
+      ),
+    );
   }
 
   Widget _otpTab() =>
@@ -625,7 +610,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
             HugeIcons.strokeRoundedArrowUp01,
             dashboard?.pendingOtp == 0 || runner.running || runner.waiting
                 ? null
-                : () => runner.start(selectedSim: simSlot)),
+                : runner.start),
         const SizedBox(height: 11),
         const Text(
             'Önce OTP kodları, ardından varsa toplu SMS sırası gönderilir.',
@@ -757,7 +742,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                   : createCampaign),
           const SizedBox(height: 13),
           const Text(
-              'Gönderim telefondaki SIM üzerinden yapılır. Sıra sunucuda saklanır; uygulama kapanırsa kaldığı yerden devam edebilirsiniz.',
+              'Gönderim telefonun varsayılan SMS hattından yapılır. Sıra sunucuda saklanır; uygulama kapanırsa kaldığı yerden devam edebilirsiniz.',
               style: TextStyle(color: _muted, fontSize: 11, height: 1.5)),
         ]);
   }
@@ -815,8 +800,8 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
             !runner.running &&
             !runner.waiting) ...[
           const SizedBox(height: 15),
-          _actionButton('Gönderime devam et', HugeIcons.strokeRoundedPlay,
-              () => runner.start(selectedSim: simSlot)),
+          _actionButton(
+              'Gönderime devam et', HugeIcons.strokeRoundedPlay, runner.start),
         ],
       ]),
     );

@@ -46,7 +46,7 @@ tcp:8080 tcp:8080` uygulayın. Uzak HTTPS API için derlerken
   otomatik olarak tekrar gönderilmez.
 - Bir saatlik kota dolunca uygulama açıkken devam eder. Uygulama kapanırsa sıra
   veritabanında kalır; yeniden açıp **Gönderime devam et** düğmesini kullanın.
-- Android SMS izni gerekir. Çok SIM'li telefonda gönderici SIM seçilebilir.
+- Android SMS izni gerekir. Gönderim telefonun varsayılan SMS SIM'i üzerinden yapılır.
 
 Gerçek numaralara SMS gönderimi otomatik testlerde yapılmaz. Android `sentIntent`
 sonucu operatöre gönderim isteğinin durumudur; alıcının teslim aldığını garanti etmez.

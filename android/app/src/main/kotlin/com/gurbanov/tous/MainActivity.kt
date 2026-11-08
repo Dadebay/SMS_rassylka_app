@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telephony.SmsManager
-import android.telephony.SubscriptionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -38,7 +37,6 @@ class MainActivity : FlutterActivity() {
                 }
                 val phone = call.argument<String>("phone") ?: ""
                 val message = call.argument<String>("message") ?: ""
-                val simSlot = call.argument<Int>("simSlot") ?: 0
                 if (!phone.matches(Regex("^\\+[1-9][0-9]{7,14}$")) || message.isBlank()) {
                     result.error("INVALID_SMS", "Invalid phone or message", null)
                     return@setMethodCallHandler
@@ -48,7 +46,7 @@ class MainActivity : FlutterActivity() {
                     return@setMethodCallHandler
                 }
                 try {
-                    val manager = smsManagerForSlot(simSlot)
+                    val manager = getSystemService(SmsManager::class.java)
                     if (manager.divideMessage(message).size != 1) {
                         result.error("MULTIPART_SMS", "Message exceeds one SMS part", null)
                         return@setMethodCallHandler
@@ -58,24 +56,6 @@ class MainActivity : FlutterActivity() {
                     result.error("SMS_ERROR", e.message ?: "Could not start SMS", null)
                 }
             }
-    }
-
-    private fun smsManagerForSlot(slot: Int): SmsManager {
-        val base = getSystemService(SmsManager::class.java)
-        if (slot == 0) return base
-        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            throw SecurityException("Phone permission is required to choose a SIM")
-        }
-        val subscriptions = getSystemService(SubscriptionManager::class.java)
-            .activeSubscriptionInfoList ?: emptyList()
-        val subscription = subscriptions.firstOrNull { it.simSlotIndex == slot - 1 }
-            ?: throw IllegalStateException("Selected SIM is not available")
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            base.createForSubscriptionId(subscription.subscriptionId)
-        } else {
-            @Suppress("DEPRECATION")
-            SmsManager.getSmsManagerForSubscriptionId(subscription.subscriptionId)
-        }
     }
 
     private fun sendAndWait(manager: SmsManager, phone: String, message: String, result: MethodChannel.Result) {

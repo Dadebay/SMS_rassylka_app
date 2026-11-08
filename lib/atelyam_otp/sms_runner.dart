@@ -21,24 +21,17 @@ class SmsRunner extends ChangeNotifier {
   int sent = 0;
   int failed = 0;
   int unknown = 0;
-  int simSlot = 0;
   String status = '';
   String currentPhone = '';
   DateTime? resumeAt;
   Timer? _resumeTimer;
 
-  Future<void> start({int? selectedSim}) async {
+  Future<void> start() async {
     if (running) return;
     _resumeTimer?.cancel();
-    if (selectedSim != null) simSlot = selectedSim;
     final smsPermission = await Permission.sms.request();
     if (!smsPermission.isGranted) {
       status = 'SMS izni verilmedi. Ayarlardan izin verip yeniden deneyin.';
-      notifyListeners();
-      return;
-    }
-    if (simSlot != 0 && !(await Permission.phone.request()).isGranted) {
-      status = 'SIM seçimi için telefon izni gerekiyor.';
       notifyListeners();
       return;
     }
@@ -75,7 +68,6 @@ class SmsRunner extends ChangeNotifier {
           final result = await _channel.invokeMethod<String>('sendSms', {
             'phone': job.phone,
             'message': job.message,
-            'simSlot': simSlot,
           });
           accepted = result == 'sent';
         } on PlatformException catch (error) {
