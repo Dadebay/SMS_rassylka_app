@@ -1,16 +1,66 @@
-# stock_managament_app
+# ATELYAM OTP
 
-A new Flutter project.
+Atelýam için Android SMS gönderim uygulaması. Gilroy yazı tipi ve Hugeicons kullanır.
+OTP kodlarını, SMS alabilecek kayıtlı kullanıcıları ve toplu SMS sırasını gösterir.
 
-## Getting Started
+## Yerel kurulum
 
-This project is a starting point for a Flutter application.
+`Atelyam_full` klasöründe API ve PostgreSQL'i başlatın:
 
-A few resources to get you started if this is your first Flutter project:
+```sh
+docker compose up -d db api
+```
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+Bu repoda Android debug APK'sını oluşturup telefona yükleyin:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter pub get
+flutter build apk --debug
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
+adb reverse tcp:8080 tcp:8080
+python3 tools/provision_local_device.py
+adb shell am start -n com.gurbanov.tous/.MainActivity
+```
+
+`provision_local_device.py` bağlı debug telefona özel, rastgele bir anahtar üretir.
+Anahtarın yalnızca özeti PostgreSQL'de; anahtarın kendisi Android uygulamasının
+özel dosya alanındadır. APK'ya veya Git'e eklenmez. Uygulama giriş ekranı olmadan
+bu anahtarla açılır. Anahtar yalnızca OTP okuma ve SMS gönderim API'lerinde geçerlidir;
+genel yönetici API'sine erişim sağlamaz. Telefonun uygulama verisi silinirse yeniden
+kurun. Sunucuya geçerken HTTPS ve üretim cihaz eşleştirmesi kurulmalıdır.
+
+Yerel bağlantı USB `adb reverse` ile çalışır. USB ayrılırsa yeniden `adb reverse
+tcp:8080 tcp:8080` uygulayın. Uzak HTTPS API için derlerken
+`--dart-define=ATELYAM_ADMIN_API_BASE_URL=https://...` kullanın.
+
+## Gönderim kuralları
+
+- OTP kodları önceliklidir. Yalnızca son 10 dakikada oluşturulan, henüz kullanılmamış
+  ve gönderilmemiş kodlar sıraya alınır. Eski veritabanı kopyasındaki kodlar gönderilmez.
+- Toplu SMS, kampanya oluşturulduğunda geçerli ve aktif kullanıcı numaralarının
+  sabit bir listesini alır. TM numaraları `+993`, UZ numaraları `+998` ile yazılır.
+- Mesaj en fazla 70 UTF-16 karakterdir. Android göndermeden önce tek SMS parçası
+  olduğunu tekrar doğrular.
+- OTP ve toplu SMS birlikte, tüm cihazlar için kayan bir saat içinde en fazla 50
+  gönderim denemesi yapar. Belirsiz sonuçlar da kotayı kullanır; aynı mesaj
+  otomatik olarak tekrar gönderilmez.
+- Bir saatlik kota dolunca uygulama açıkken devam eder. Uygulama kapanırsa sıra
+  veritabanında kalır; yeniden açıp **Gönderime devam et** düğmesini kullanın.
+- Android SMS izni gerekir. Çok SIM'li telefonda gönderici SIM seçilebilir.
+
+Gerçek numaralara SMS gönderimi otomatik testlerde yapılmaz. Android `sentIntent`
+sonucu operatöre gönderim isteğinin durumudur; alıcının teslim aldığını garanti etmez.
+
+## Backend
+
+SMS API, `Atelyam/backend-go` içindedir. `0006_sms_dispatch.sql` kampanya, iş ve
+deneme tablolarını; `0007_sms_device_tokens.sql` cihaz anahtarlarını oluşturur.
+Docker'ın ilk boş veritabanı kurulumunda bu dosyalar otomatik uygulanır. Mevcut
+veritabanında migration dosyalarını ayrıca uygulamak gerekir.
+
+Kontroller:
+
+```sh
+flutter analyze lib
+flutter build apk --debug
+```
