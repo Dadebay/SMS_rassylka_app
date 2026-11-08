@@ -39,11 +39,14 @@ tcp:8080 tcp:8080` uygulayın. Uzak HTTPS API için derlerken
   ve gönderilmemiş kodlar sıraya alınır. Eski veritabanı kopyasındaki kodlar gönderilmez.
 - Toplu SMS, kampanya oluşturulduğunda geçerli ve aktif kullanıcı numaralarının
   sabit bir listesini alır. TM numaraları `+993`, UZ numaraları `+998` ile yazılır.
-- Mesaj en fazla 70 UTF-16 karakterdir. Android göndermeden önce tek SMS parçası
-  olduğunu tekrar doğrular.
+- Toplu mesaj en fazla 320 UTF-16 kod birimi ve 5 SMS parçasıdır. Telefon,
+  mesajı Android'in `divideMessage` yöntemiyle önceden ölçer; gönderimde parça
+  sayısı değişirse mesaj gönderilmez. Uzun mesajlar `sendMultipartTextMessage`
+  ile gönderilir.
 - OTP ve toplu SMS birlikte, tüm cihazlar için kayan bir saat içinde en fazla 50
-  gönderim denemesi yapar. Belirsiz sonuçlar da kotayı kullanır; aynı mesaj
-  otomatik olarak tekrar gönderilmez.
+  **SMS parçası** kullanır. Örneğin kişi başına 2 parça kullanan bir mesaj,
+  saatte en fazla 25 kişiye gider. Belirsiz sonuçlar da kotayı kullanır; aynı
+  mesaj otomatik olarak tekrar gönderilmez.
 - Bir saatlik kota dolunca uygulama açıkken devam eder. Uygulama kapanırsa sıra
   veritabanında kalır; yeniden açıp **Gönderime devam et** düğmesini kullanın.
 - Android SMS izni gerekir. Gönderim telefonun varsayılan SMS SIM'i üzerinden yapılır.
@@ -55,6 +58,9 @@ sonucu operatöre gönderim isteğinin durumudur; alıcının teslim aldığın�
 
 SMS API, `Atelyam/backend-go` içindedir. `0006_sms_dispatch.sql` kampanya, iş ve
 deneme tablolarını; `0007_sms_device_tokens.sql` cihaz anahtarlarını oluşturur.
+`0008_sms_multipart.sql` mevcut SMS kayıtlarını koruyarak uzun mesaj ve parça
+sayısı alanlarını ekler. Kullanıcılar sekmesi ilk açılışta 25 hesap yükler;
+diğerleri istek üzerine getirilir.
 Docker'ın ilk boş veritabanı kurulumunda bu dosyalar otomatik uygulanır. Mevcut
 veritabanında migration dosyalarını ayrıca uygulamak gerekir.
 

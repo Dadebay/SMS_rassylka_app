@@ -14,6 +14,9 @@ class SmsRunner extends ChangeNotifier {
   final VoidCallback? onProgress;
   static const _channel = MethodChannel('com.gurbanov.tous/sms');
 
+  static Future<int> countParts(String message) async =>
+      await _channel.invokeMethod<int>('smsParts', {'message': message}) ?? 0;
+
   bool running = false;
   bool waiting = false;
   bool _stopRequested = false;
@@ -50,7 +53,7 @@ class SmsRunner extends ChangeNotifier {
           if (claim.nextAvailableAt != null) {
             resumeAt = claim.nextAvailableAt;
             waiting = true;
-            status = 'Saatlik sınır doldu. Kalan SMS’ler sırada bekliyor.';
+            status = 'SMS parçası hakkı bekleniyor. Kalan mesajlar sırada.';
             _scheduleResume();
           } else {
             status = 'Gönderim sırası tamamlandı.';
@@ -68,6 +71,7 @@ class SmsRunner extends ChangeNotifier {
           final result = await _channel.invokeMethod<String>('sendSms', {
             'phone': job.phone,
             'message': job.message,
+            'expectedParts': job.partCount,
           });
           accepted = result == 'sent';
         } on PlatformException catch (error) {

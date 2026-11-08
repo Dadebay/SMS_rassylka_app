@@ -179,11 +179,15 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
   bool userHasMore = false;
   bool loadingOtp = false;
   bool loadingUsers = false;
+  bool usersLoaded = false;
   int usersRequestVersion = 0;
+  int previewVersion = 0;
+  int? draftParts;
   bool creatingCampaign = false;
   String? loadError;
   Timer? refreshTimer;
   Timer? searchTimer;
+  Timer? previewTimer;
 
   @override
   void initState() {
@@ -202,7 +206,6 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     runner.addListener(_runnerChanged);
     loadDashboard();
     loadOtps(reset: true);
-    loadUsers(reset: true);
     refreshTimer = Timer.periodic(const Duration(seconds: 12), (_) {
       loadDashboard();
       if (tab == 0) loadOtps(reset: true);
@@ -226,6 +229,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     refreshTimer?.cancel();
     searchTimer?.cancel();
+    previewTimer?.cancel();
     runner.removeListener(_runnerChanged);
     runner.stop();
     runner.dispose();
@@ -284,12 +288,18 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
   Future<void> loadUsers({required bool reset}) async {
     if (!reset && loadingUsers) return;
     final requestVersion = reset ? ++usersRequestVersion : usersRequestVersion;
-    setState(() => loadingUsers = true);
+    setState(() {
+      loadingUsers = true;
+      if (reset) {
+        users = [];
+        userHasMore = false;
+      }
+    });
     try {
       final offset = reset ? 0 : userOffset;
       final query = Uri.encodeQueryComponent(search.text.trim());
       final data = await widget.api
-          .get('/sms/users?query=$query&limit=50&offset=$offset');
+          .get('/sms/users?query=$query&limit=25&offset=$offset');
       final next = (data['items'] as List)
           .map((item) => SmsUser.fromJson(item as Map<String, dynamic>))
           .toList();
@@ -299,6 +309,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
           userOffset = data['nextOffset'] as int;
           userTotal = data['total'] as int;
           userHasMore = data['hasMore'] as bool;
+          usersLoaded = true;
         });
       }
     } catch (error) {
@@ -312,25 +323,60 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
 
   void onSearch(String value) {
     searchTimer?.cancel();
+    usersLoaded = false;
     searchTimer =
         Timer(const Duration(milliseconds: 350), () => loadUsers(reset: true));
+  }
+
+  void onMessageChanged(String value) {
+    previewTimer?.cancel();
+    final version = ++previewVersion;
+    final text = value.trim();
+    setState(() => draftParts = null);
+    if (text.isEmpty) return;
+    previewTimer = Timer(const Duration(milliseconds: 250), () async {
+      try {
+        final parts = await SmsRunner.countParts(text);
+        if (mounted && version == previewVersion) {
+          setState(() => draftParts = parts);
+        }
+      } catch (_) {
+        if (mounted && version == previewVersion) {
+          setState(() => draftParts = -1);
+        }
+      }
+    });
   }
 
   Future<void> createCampaign() async {
     if (creatingCampaign || dashboard == null) return;
     final text = message.text.trim();
-    if (text.isEmpty || text.length > 70) {
-      showError(const OtpApiException(
-          'Mesaj tek SMS’e sığmalı: en fazla 70 karakter.'));
+    if (text.isEmpty || text.length > 320) {
+      showError(const OtpApiException('Mesaj en fazla 320 karakter olabilir.'));
       return;
     }
+    late final int parts;
+    try {
+      parts = await SmsRunner.countParts(text);
+    } catch (_) {
+      showError(
+          const OtpApiException('SMS uzunluğu hesaplanamadı. Tekrar deneyin.'));
+      return;
+    }
+    if (parts < 1 || parts > 5) {
+      showError(
+          const OtpApiException('Mesaj en fazla 5 SMS parçası olabilir.'));
+      return;
+    }
+    if (!mounted) return;
     final people = dashboard!.eligibleUsers;
+    final totalParts = people * parts;
     final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
               title: const Text('Toplu SMS gönderilsin mi?'),
               content: Text(
-                  '$people kullanıcıya bu mesaj sırayla gönderilecek. Saatte en fazla 50 SMS gönderilir; tüm sıranın tamamlanması yaklaşık ${(people / 50).ceil()} saat sürebilir.\n\n“$text”'),
+                  '$people kullanıcıya, kişi başına $parts SMS parçası gönderilecek. Toplam $totalParts parça; saatlik 50 parça sınırıyla yaklaşık ${(totalParts / 50).ceil()} saat sürebilir.\n\n“$text”'),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(context, false),
@@ -343,9 +389,10 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     if (approved != true) return;
     setState(() => creatingCampaign = true);
     try {
-      await widget.api.post(
-          '/sms/campaigns', {'requestId': _newRequestId(), 'message': text});
+      await widget.api.post('/sms/campaigns',
+          {'requestId': _newRequestId(), 'message': text, 'partCount': parts});
       message.clear();
+      setState(() => draftParts = null);
       await loadDashboard();
       runner.start();
     } catch (error) {
@@ -455,7 +502,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
             const HugeIcon(
                 icon: HugeIcons.strokeRoundedFlash, color: _mint, size: 16),
             const SizedBox(height: 7),
-            Text('$used gönderim',
+            Text('$used parça kullanıldı',
                 style: const TextStyle(color: _mint, fontSize: 11)),
           ]),
         ]),
@@ -536,7 +583,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                     onTap: () {
                       setState(() => tab = index);
                       if (index == 0) loadOtps(reset: true);
-                      if (index == 2) loadUsers(reset: true);
+                      if (index == 2 && !usersLoaded) loadUsers(reset: true);
                     },
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -704,15 +751,17 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
           const SizedBox(height: 10),
           TextField(
               controller: message,
-              maxLength: 70,
+              inputFormatters: [
+                TextInputFormatter.withFunction((oldValue, newValue) =>
+                    newValue.text.length <= 320 ? newValue : oldValue),
+              ],
               minLines: 4,
-              maxLines: 5,
-              onChanged: (_) => setState(() {}),
+              maxLines: 7,
+              onChanged: onMessageChanged,
               decoration: const InputDecoration(
                   hintText:
-                      'Müşterilerinize göndermek istediğiniz kısa mesajı yazın…',
-                  alignLabelWithHint: true,
-                  counterText: '')),
+                      'Müşterilerinize göndermek istediğiniz mesajı yazın…',
+                  alignLabelWithHint: true)),
           const SizedBox(height: 10),
           Row(children: [
             const HugeIcon(
@@ -720,12 +769,24 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                 size: 15,
                 color: _muted),
             const SizedBox(width: 6),
-            const Expanded(
-                child: Text('50 SMS/saat · Mesaj tek parça olmalı',
-                    style: TextStyle(color: _muted, fontSize: 11))),
-            Text('${message.text.length}/70',
+            Expanded(
+                child: Text(
+                    draftParts == null
+                        ? message.text.trim().isEmpty
+                            ? 'En fazla 320 karakter · 50 SMS parçası/saat'
+                            : '50 SMS parçası/saat · Parça sayısı hesaplanıyor'
+                        : draftParts! < 1 || draftParts! > 5
+                            ? 'En fazla 5 SMS parçası gönderebilirsiniz'
+                            : '$draftParts SMS/kişi · 50 SMS parçası/saat',
+                    style: TextStyle(
+                        color: draftParts != null &&
+                                (draftParts! < 1 || draftParts! > 5)
+                            ? _amber
+                            : _muted,
+                        fontSize: 11))),
+            Text('${message.text.length}/320',
                 style: TextStyle(
-                    color: message.text.length > 70 ? _amber : _muted,
+                    color: message.text.length > 320 ? _amber : _muted,
                     fontSize: 11)),
           ]),
           const SizedBox(height: 19),
@@ -735,6 +796,9 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
               creatingCampaign ||
                       dashboard == null ||
                       message.text.trim().isEmpty ||
+                      draftParts == null ||
+                      draftParts! < 1 ||
+                      draftParts! > 5 ||
                       (campaign != null &&
                           campaign.pending > 0 &&
                           campaign.state != 'completed')
@@ -779,6 +843,9 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
         const SizedBox(height: 4),
         Text(campaign.message,
             style: const TextStyle(color: _forest, fontSize: 13), maxLines: 3),
+        const SizedBox(height: 5),
+        Text('${campaign.partCount} SMS parçası / kişi',
+            style: const TextStyle(color: Color(0xFF4A6B52), fontSize: 11)),
         const SizedBox(height: 15),
         ClipRRect(
             borderRadius: BorderRadius.circular(5),
@@ -807,54 +874,81 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _usersTab() =>
-      ListView(padding: const EdgeInsets.fromLTRB(21, 23, 21, 35), children: [
-        const Text('Kullanıcılar',
-            style: TextStyle(
-                fontSize: 28,
-                height: 1.1,
-                color: _forest,
-                fontWeight: FontWeight.w600)),
-        const SizedBox(height: 5),
-        Text('$userTotal SMS alabilecek hesap',
-            style: const TextStyle(color: _muted, fontSize: 12)),
-        const SizedBox(height: 17),
-        TextField(
-            controller: search,
-            onChanged: onSearch,
-            decoration: const InputDecoration(
-                prefixIcon: Center(
-                    widthFactor: 1,
-                    heightFactor: 1,
-                    child: HugeIcon(
-                        icon: HugeIcons.strokeRoundedSearch01, size: 18)),
-                hintText: 'Telefon veya ad ara')),
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-            onPressed: () => setState(() => tab = 1),
-            icon: const HugeIcon(icon: HugeIcons.strokeRoundedSend, size: 16),
-            label: const Text('Tümüne SMS hazırla'),
-            style: OutlinedButton.styleFrom(
-                foregroundColor: _green,
-                side: const BorderSide(color: _line),
-                padding: const EdgeInsets.symmetric(vertical: 13))),
-        const SizedBox(height: 15),
-        if (loadingUsers && users.isEmpty)
-          const Center(
-              child: Padding(
-                  padding: EdgeInsets.all(30),
-                  child: CircularProgressIndicator())),
-        if (!loadingUsers && users.isEmpty)
-          _empty(HugeIcons.strokeRoundedUserGroup, 'Kullanıcı bulunamadı',
-              'Aramayı değiştirip tekrar deneyin.'),
-        for (final user in users) _userRow(user),
-        if (userHasMore)
-          Center(
+  Widget _usersTab() {
+    final hasFooter = users.isEmpty || userHasMore;
+    return RefreshIndicator(
+      onRefresh: () => loadUsers(reset: true),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(21, 23, 21, 35),
+        itemCount: 1 + users.length + (hasFooter ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Kullanıcılar',
+                      style: TextStyle(
+                          fontSize: 28,
+                          height: 1.1,
+                          color: _forest,
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 5),
+                  Text(
+                      loadingUsers
+                          ? 'Kullanıcılar yükleniyor…'
+                          : '$userTotal SMS alabilecek hesap',
+                      style: const TextStyle(color: _muted, fontSize: 12)),
+                  const SizedBox(height: 17),
+                  TextField(
+                      controller: search,
+                      onChanged: onSearch,
+                      decoration: const InputDecoration(
+                          prefixIcon: Center(
+                              widthFactor: 1,
+                              heightFactor: 1,
+                              child: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedSearch01,
+                                  size: 18)),
+                          hintText: 'Telefon veya ad ara')),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                      onPressed: () => setState(() => tab = 1),
+                      icon: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedSend, size: 16),
+                      label: const Text('Tümüne SMS hazırla'),
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: _green,
+                          side: const BorderSide(color: _line),
+                          padding: const EdgeInsets.symmetric(vertical: 13))),
+                  const SizedBox(height: 15),
+                ]);
+          }
+          if (index <= users.length) return _userRow(users[index - 1]);
+          if (loadingUsers) {
+            return const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(30),
+                    child: CircularProgressIndicator()));
+          }
+          if (!usersLoaded) {
+            return Center(
+                child: TextButton(
+                    onPressed: () => loadUsers(reset: true),
+                    child: const Text('Kullanıcıları yeniden yükle')));
+          }
+          if (users.isEmpty) {
+            return _empty(HugeIcons.strokeRoundedUserGroup,
+                'Kullanıcı bulunamadı', 'Aramayı değiştirip tekrar deneyin.');
+          }
+          return Center(
               child: TextButton(
-                  onPressed:
-                      loadingUsers ? null : () => loadUsers(reset: false),
-                  child: const Text('Daha fazla kullanıcı göster'))),
-      ]);
+                  onPressed: () => loadUsers(reset: false),
+                  child: const Text('Daha fazla kullanıcı göster')));
+        },
+      ),
+    );
+  }
 
   Widget _userRow(SmsUser user) => Container(
         margin: const EdgeInsets.only(bottom: 8),

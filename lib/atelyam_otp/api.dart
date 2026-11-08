@@ -98,6 +98,7 @@ class SmsCampaign {
   SmsCampaign.fromJson(Map<String, dynamic> json)
       : id = json['id'] as String,
         message = json['message'] as String,
+        partCount = json['partCount'] as int? ?? 1,
         state = json['state'] as String,
         total = json['total'] as int,
         sent = json['sent'] as int,
@@ -105,6 +106,7 @@ class SmsCampaign {
         unknown = json['unknown'] as int,
         pending = json['pending'] as int;
   final String id, message, state;
+  final int partCount;
   final int total, sent, failed, unknown, pending;
 }
 
@@ -174,7 +176,8 @@ class SmsClaimedJob {
         kind = json['kind'] as String,
         phone = json['phone'] as String,
         message = json['message'] as String,
+        partCount = json['partCount'] as int? ?? 1,
         leaseToken = json['leaseToken'] as String;
-  final int id;
+  final int id, partCount;
   final String kind, phone, message, leaseToken;
 }

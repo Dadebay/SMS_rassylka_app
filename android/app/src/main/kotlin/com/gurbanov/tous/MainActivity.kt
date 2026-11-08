@@ -31,12 +31,23 @@ class MainActivity : FlutterActivity() {
                     result.success(if (tokenFile.isFile) tokenFile.readText().trim() else "")
                     return@setMethodCallHandler
                 }
+                if (call.method == "smsParts") {
+                    val message = call.argument<String>("message") ?: ""
+                    try {
+                        val parts = if (message.isBlank()) 0 else getSystemService(SmsManager::class.java).divideMessage(message).size
+                        result.success(parts)
+                    } catch (e: Exception) {
+                        result.error("SMS_PREVIEW", e.message ?: "Could not count SMS parts", null)
+                    }
+                    return@setMethodCallHandler
+                }
                 if (call.method != "sendSms") {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
                 val phone = call.argument<String>("phone") ?: ""
                 val message = call.argument<String>("message") ?: ""
+                val expectedParts = call.argument<Int>("expectedParts") ?: 1
                 if (!phone.matches(Regex("^\\+[1-9][0-9]{7,14}$")) || message.isBlank()) {
                     result.error("INVALID_SMS", "Invalid phone or message", null)
                     return@setMethodCallHandler
@@ -47,55 +58,65 @@ class MainActivity : FlutterActivity() {
                 }
                 try {
                     val manager = getSystemService(SmsManager::class.java)
-                    if (manager.divideMessage(message).size != 1) {
-                        result.error("MULTIPART_SMS", "Message exceeds one SMS part", null)
+                    val parts = manager.divideMessage(message)
+                    if (parts.size != expectedParts || parts.size !in 1..5) {
+                        result.error("SMS_PARTS_CHANGED", "SMS part count changed", null)
                         return@setMethodCallHandler
                     }
-                    sendAndWait(manager, phone, message, result)
+                    sendAndWait(manager, phone, parts, result)
                 } catch (e: Exception) {
                     result.error("SMS_ERROR", e.message ?: "Could not start SMS", null)
                 }
             }
     }
 
-    private fun sendAndWait(manager: SmsManager, phone: String, message: String, result: MethodChannel.Result) {
-        val requestCode = nextRequestCode.incrementAndGet()
-        val action = "$packageName.SMS_SENT.$requestCode"
+    private fun sendAndWait(manager: SmsManager, phone: String, parts: ArrayList<String>, result: MethodChannel.Result) {
+        val action = "$packageName.SMS_SENT.${nextRequestCode.incrementAndGet()}"
         val finished = AtomicBoolean(false)
+        val remaining = AtomicInteger(parts.size)
+        val failed = AtomicBoolean(false)
         val handler = Handler(Looper.getMainLooper())
         lateinit var receiver: BroadcastReceiver
         lateinit var timeout: Runnable
-        val finish: (Boolean, String) -> Unit = { success, error ->
+        val finish: (String, String) -> Unit = { code, error ->
             if (finished.compareAndSet(false, true)) {
                 handler.removeCallbacks(timeout)
                 try { unregisterReceiver(receiver) } catch (_: Exception) { }
-                if (success) result.success("sent")
-                else result.error(if (error == "Android SMS result timed out") "SMS_UNKNOWN" else "SMS_FAILED", error, null)
+                if (code == "SENT") result.success("sent")
+                else result.error(code, error, null)
             }
         }
         receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                finish(resultCode == Activity.RESULT_OK, "Android SMS result: $resultCode")
+                if (resultCode != Activity.RESULT_OK) failed.set(true)
+                if (remaining.decrementAndGet() == 0) {
+                    if (failed.get()) finish("SMS_FAILED", "At least one SMS part failed")
+                    else finish("SENT", "")
+                }
             }
         }
-        timeout = Runnable { finish(false, "Android SMS result timed out") }
+        timeout = Runnable { finish("SMS_UNKNOWN", "Android SMS result timed out") }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(receiver, IntentFilter(action))
         }
-        val sentIntent = PendingIntent.getBroadcast(
-            this,
-            requestCode,
-            Intent(action).setPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        handler.postDelayed(timeout, 45000)
+        val sentIntents = ArrayList<PendingIntent>(parts.size)
+        for (index in parts.indices) {
+            sentIntents.add(PendingIntent.getBroadcast(
+                this,
+                nextRequestCode.incrementAndGet(),
+                Intent(action).setPackage(packageName).putExtra("partIndex", index),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ))
+        }
+        handler.postDelayed(timeout, 90000)
         try {
-            manager.sendTextMessage(phone, null, message, sentIntent, null)
+            if (parts.size == 1) manager.sendTextMessage(phone, null, parts[0], sentIntents[0], null)
+            else manager.sendMultipartTextMessage(phone, null, parts, sentIntents, null)
         } catch (e: Exception) {
-            finish(false, e.message ?: "Android SMS request failed")
+            finish("SMS_UNKNOWN", e.message ?: "Android SMS request failed")
         }
     }
 }
