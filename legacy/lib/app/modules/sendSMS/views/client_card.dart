@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/controllers/client_model.dart';
 import 'package:stock_managament_app/app/modules/sendSMS/models/sms_send_status.dart';
@@ -33,7 +33,7 @@ class ClientCard extends StatelessWidget {
         border: isSelected ? Border.all(color: Colors.green, width: 1.2) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
@@ -84,7 +84,7 @@ class ClientCard extends StatelessWidget {
               margin: EdgeInsets.only(right: 6.w),
               padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
               decoration: BoxDecoration(
-                color: _statusColor(sendStatus!).withOpacity(0.12),
+                color: _statusColor(sendStatus!).withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(

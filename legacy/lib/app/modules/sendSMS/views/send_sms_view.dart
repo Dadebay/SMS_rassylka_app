@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_iconly/flutter_iconly.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
@@ -33,7 +33,7 @@ class _SendSMSViewState extends State<SendSMSView> {
   final Set<String> _selectedKeys = {};
 
   // 🧪 TEST MODE - Set to false for production
-  bool _testMode = false; // Test modunu aktif/pasif yapmak için
+  final bool _testMode = false; // Test modunu aktif/pasif yapmak için
 
   @override
   void initState() {
@@ -968,7 +968,7 @@ class _SendSMSViewState extends State<SendSMSView> {
                               Container(
                                 padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
                                 decoration: BoxDecoration(
-                                  color: _statusColor(status).withOpacity(0.12),
+                                  color: _statusColor(status).withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
@@ -1348,7 +1348,7 @@ class _SendSMSViewState extends State<SendSMSView> {
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
         decoration: BoxDecoration(
-          color: isActive ? color.withOpacity(0.15) : Colors.grey.shade100,
+          color: isActive ? color.withValues(alpha: 0.15) : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: isActive ? color : Colors.transparent, width: 1),
         ),

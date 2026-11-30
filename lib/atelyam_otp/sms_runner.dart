@@ -28,8 +28,14 @@ class SmsRunner extends ChangeNotifier {
   String currentPhone = '';
   DateTime? resumeAt;
   Timer? _resumeTimer;
+  bool _otpOnly = false;
 
-  Future<void> start() async {
+  void sendPendingOtps() {
+    if (running || waiting || _stopRequested) return;
+    unawaited(start(otpOnly: true));
+  }
+
+  Future<void> start({bool otpOnly = false}) async {
     if (running) return;
     _resumeTimer?.cancel();
     final smsPermission = await Permission.sms.request();
@@ -39,6 +45,7 @@ class SmsRunner extends ChangeNotifier {
       return;
     }
     _stopRequested = false;
+    _otpOnly = otpOnly;
     running = true;
     waiting = false;
     resumeAt = null;
@@ -47,7 +54,8 @@ class SmsRunner extends ChangeNotifier {
     try {
       await WakelockPlus.enable();
       while (!_stopRequested) {
-        final claim = SmsClaim.fromJson(await api.post('/sms/claim', {}));
+        final claim = SmsClaim.fromJson(
+            await api.post(otpOnly ? '/sms/claim?kind=otp' : '/sms/claim', {}));
         final job = claim.job;
         if (job == null) {
           if (claim.nextAvailableAt != null) {
@@ -121,7 +129,7 @@ class SmsRunner extends ChangeNotifier {
         remaining.isNegative
             ? const Duration(seconds: 2)
             : remaining + const Duration(seconds: 2), () {
-      if (!_stopRequested && api.signedIn) start();
+      if (!_stopRequested && api.signedIn) start(otpOnly: _otpOnly);
     });
   }
 
@@ -136,7 +144,9 @@ class SmsRunner extends ChangeNotifier {
 
   void resumeIfWaiting() {
     if (!waiting || running || _stopRequested) return;
-    if (resumeAt == null || !DateTime.now().isBefore(resumeAt!)) start();
+    if (resumeAt == null || !DateTime.now().isBefore(resumeAt!)) {
+      start(otpOnly: _otpOnly);
+    }
   }
 
   @override

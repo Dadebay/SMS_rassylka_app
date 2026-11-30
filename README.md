@@ -5,6 +5,10 @@ OTP kodlarını, SMS alabilecek kayıtlı kullanıcıları ve toplu SMS sırası
 
 ## Yerel kurulum
 
+VS Code'da `sms-app` klasörünü açın, Android telefonu seçin ve **ATELYAM OTP**
+çalıştırma yapılandırmasıyla F5'e basın. Eski `legacy/` kaynakları aktif
+uygulamaya ait değildir; analiz dışında tutulur.
+
 `Atelyam_full` klasöründe API ve PostgreSQL'i başlatın:
 
 ```sh
@@ -27,13 +31,58 @@ Anahtarın yalnızca özeti PostgreSQL'de; anahtarın kendisi Android uygulamas�
 özel dosya alanındadır. APK'ya veya Git'e eklenmez. Uygulama giriş ekranı olmadan
 bu anahtarla açılır. Anahtar yalnızca OTP okuma ve SMS gönderim API'lerinde geçerlidir;
 genel yönetici API'sine erişim sağlamaz. Telefonun uygulama verisi silinirse yeniden
-kurun. Sunucuya geçerken HTTPS ve üretim cihaz eşleştirmesi kurulmalıdır.
+kurun. Sunucuya geçerken üretim cihaz eşleştirmesi kurulmalıdır.
 
 Yerel bağlantı USB `adb reverse` ile çalışır. USB ayrılırsa yeniden `adb reverse
-tcp:8080 tcp:8080` uygulayın. Uzak HTTPS API için derlerken
-`--dart-define=ATELYAM_ADMIN_API_BASE_URL=https://...` kullanın.
+tcp:8080 tcp:8080` uygulayın. Telefonun içindeki **Sunucu ayarları** bölümünde
+uzak API adresini kaydedebilirsiniz. Canlı adres `http://216.250.11.255:7000`.
+Bu HTTP adresi, sunucu sahibinin isteğiyle sertifikasız kullanılır; trafik
+şifrelenmez. HTTPS adresleri de desteklenir. Adresi kaydetmek bağlantıyı
+değiştirmez; sunucu hazır olunca **Sunucuya bağlan** düğmesi bağlantıyı sınar
+ve etkinleştirir. SSH adresi `ubuntu@216.250.11.255` API adresi değildir:
+uygulamanın erişebileceği bir API ve bu telefonun cihaz anahtarının
+sunucuda tanımlanması gerekir. Uzak bağlantı başarısızsa uygulama yerel
+bağlantıya dönebilir. Ayarlar cihazda saklanır. Release sürümünde şifresiz
+HTTP yalnızca yerel bağlantılar ve `216.250.11.255` için açıktır; uygulamadaki
+uzak HTTP adresi denetimi yalnızca `http://216.250.11.255:7000` adresine izin verir.
+
+Yalnızca bağlı telefonda kullanılacak release APK'sı:
+
+```sh
+flutter build apk --release
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+adb reverse tcp:8080 tcp:8080
+adb shell am start -n com.gurbanov.tous/.MainActivity
+```
+
+Bu release APK'sı şu anda Android debug anahtarıyla imzalanır. Telefonda
+çalıştırmak içindir; mağazaya dağıtım için ayrı bir yayın anahtarı gerekir.
 
 ## Gönderim kuralları
+
+Uygulama ön plandayken yeni OTP kodları seçilen yenileme aralığında otomatik
+gönderilir; OTP için gönder düğmesine basılmaz. Otomatik istek yalnızca OTP
+kuyruğunu alır (`/sms/claim?kind=otp`). Telefon kilitliyken veya uygulama arka
+plandayken Android servisi aynı sunucunun `/api/admin/sms/dashboard` adresini
+seçilen aralıkla kontrol eder. Bekleyen OTP veya aktif kampanya SMS'i varsa
+yerel bildirim gösterir. Bildirime dokunmak uygulamayı açar; OTP gönderimi
+önde otomatik devam eder, kampanya gönderimi mevcut elle başlatma akışını kullanır.
+Arka plan servisi yalnızca sayıları okur; SMS işi almaz ve SMS göndermez.
+
+İlk açılışta Android bildirim izni istenir. **Arka plan bildirimleri** kartından
+bildirim ve pil ayarlarını açabilirsiniz. Kilit ekranında kontrolün Doze nedeniyle
+gecikmemesi için **Arka plan erişimine izin ver** seçeneğini etkinleştirin.
+Bu özel SMS telefonu, ekran kapalıyken de kontrolü sürdürmek için kısmi uyanıklık
+kilidi kullanır; pil tüketimi artabilir. Sessiz **Kuyruk izleniyor** bildirimi
+servisin çalıştığını gösterir. Ağ kesilince yeniden dener; telefon yeniden
+başlatıldığında izinleri ve cihaz anahtarı korunuyorsa izlemeyi yeniden açar.
+Android ayarlarından zorla durdurulursa uygulamayı tekrar açmak gerekir.
+
+Bekleyen mesaj bildirimi yalnızca adetleri gösterir; telefon numarası veya OTP
+kodu içermez. Aynı kuyruk için her kontrolde yeniden ses çıkarmaz. Kuyruk boşalınca
+veya uygulama açılınca bildirim kaldırılır. Sunucu değişince izleyici de doğrulanmış
+bağlantıya geçer. HTTP yönlendirmeleri takip edilmez ve cihaz anahtarı başka bir
+adrese yönlendirilmez.
 
 - OTP kodları önceliklidir. Yalnızca son 10 dakikada oluşturulan, henüz kullanılmamış
   ve gönderilmemiş kodlar sıraya alınır. Eski veritabanı kopyasındaki kodlar gönderilmez.
@@ -56,7 +105,7 @@ sonucu operatöre gönderim isteğinin durumudur; alıcının teslim aldığın�
 
 ## Backend
 
-SMS API, `Atelyam/backend-go` içindedir. `0006_sms_dispatch.sql` kampanya, iş ve
+SMS API, `backend/backend-go` içindedir. `0006_sms_dispatch.sql` kampanya, iş ve
 deneme tablolarını; `0007_sms_device_tokens.sql` cihaz anahtarlarını oluşturur.
 `0008_sms_multipart.sql` mevcut SMS kayıtlarını koruyarak uzun mesaj ve parça
 sayısı alanlarını ekler. Kullanıcılar sekmesi ilk açılışta 25 hesap yükler;
@@ -68,5 +117,11 @@ Kontroller:
 
 ```sh
 flutter analyze lib
+flutter test
 flutter build apk --debug
 ```
+
+Android bildirim testi `android/app/src/androidTest/.../SmsQueueMonitorTest.kt`
+içindedir. Cihaz üzerinde yerel HTTP örneğiyle bildirim, tekrar uyarı vermeme,
+boş kuyruk, ön plan, yetkisiz bağlantı ve yönlendirme reddini doğrular; gerçek SMS
+göndermez. Test için bildirim izni verilmiş, eşleştirilmiş debug cihaz gerekir.

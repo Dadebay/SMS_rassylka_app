@@ -13,35 +13,111 @@ class OtpApiException implements Exception {
 
 class OtpApi {
   OtpApi({http.Client? client, String? baseUrl})
-      : _client = client ?? http.Client(),
-        baseUrl = (baseUrl ??
-                const String.fromEnvironment(
-                  'ATELYAM_ADMIN_API_BASE_URL',
-                  defaultValue: 'http://127.0.0.1:8080',
-                ))
-            .replaceFirst(RegExp(r'/$'), '');
+      : _client = client ?? http.Client() {
+    localBaseUrl = _validatedUrl(baseUrl ??
+        const String.fromEnvironment('ATELYAM_ADMIN_API_BASE_URL',
+            defaultValue: 'http://127.0.0.1:8080'));
+    this.baseUrl = localBaseUrl;
+  }
 
   final http.Client _client;
-  final String baseUrl;
+  late final String localBaseUrl;
+  late String baseUrl;
+  String remoteServerUrl = 'http://216.250.11.255:7000';
+  bool serverFallback = false;
   static const _channel = MethodChannel('com.gurbanov.tous/sms');
   String? _deviceToken;
 
   bool get signedIn => _deviceToken != null;
+  bool get usingRemoteServer => baseUrl != localBaseUrl;
+
+  static String _validatedUrl(String input, {bool remoteOnly = false}) {
+    final url = input.trim().replaceFirst(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        url.length > 300) {
+      throw const OtpApiException('Geçerli bir API adresi girin.');
+    }
+    final localHttp = uri.scheme == 'http' &&
+        (uri.host == '127.0.0.1' ||
+            uri.host == 'localhost' ||
+            uri.host == '10.0.2.2');
+    // The deployment owner explicitly selected HTTP for this existing server.
+    // Keep other remote HTTP destinations blocked.
+    final productionHttp = uri.scheme == 'http' &&
+        uri.host == '216.250.11.255' &&
+        uri.port == 7000 &&
+        uri.path.isEmpty;
+    if (uri.scheme != 'https' &&
+        !productionHttp &&
+        (!localHttp || remoteOnly)) {
+      throw const OtpApiException(
+          'HTTPS veya http://216.250.11.255:7000 adresini kullanın.');
+    }
+    return url;
+  }
+
+  Future<void> saveRemoteServerUrl(String input) async {
+    final url = _validatedUrl(input, remoteOnly: true);
+    await _channel.invokeMethod<bool>('setRemoteServerUrl', {'url': url});
+    remoteServerUrl = url;
+  }
+
+  Future<void> selectServer(String input) async {
+    final url = _validatedUrl(input);
+    final previousUrl = baseUrl;
+    final token = _deviceToken;
+    baseUrl = url;
+    try {
+      await get('/sms/dashboard');
+      await _channel.invokeMethod<bool>('setActiveServerUrl', {'url': url});
+      serverFallback = false;
+    } catch (_) {
+      baseUrl = previousUrl;
+      _deviceToken = token;
+      rethrow;
+    }
+    await _startQueueMonitor();
+  }
 
   Future<bool> initialize() async {
-    final uri = Uri.parse(baseUrl);
-    if (uri.scheme != 'https' &&
-        !(uri.scheme == 'http' &&
-            (uri.host == '127.0.0.1' ||
-                uri.host == 'localhost' ||
-                uri.host == '10.0.2.2'))) {
-      throw const OtpApiException('Bağlantı için HTTPS gerekiyor.');
-    }
+    final settings =
+        await _channel.invokeMapMethod<String, dynamic>('getServerSettings');
+    remoteServerUrl = settings?['remoteUrl'] as String? ?? remoteServerUrl;
+    final activeUrl = settings?['activeUrl'] as String? ?? '';
+    baseUrl = activeUrl.isEmpty ? localBaseUrl : _validatedUrl(activeUrl);
+    serverFallback = false;
     final token = (await _channel.invokeMethod<String>('deviceToken'))?.trim();
     if (token == null || token.length != 43) return false;
     _deviceToken = token;
-    await get('/sms/dashboard');
+    try {
+      await get('/sms/dashboard');
+    } catch (remoteError) {
+      if (baseUrl == localBaseUrl) rethrow;
+      baseUrl = localBaseUrl;
+      _deviceToken = token;
+      try {
+        await get('/sms/dashboard');
+      } catch (_) {
+        throw remoteError;
+      }
+      serverFallback = true;
+    }
+    await _startQueueMonitor();
     return true;
+  }
+
+  Future<void> _startQueueMonitor() async {
+    try {
+      await _channel.invokeMethod<bool>('startQueueMonitor', {'url': baseUrl});
+    } on PlatformException {
+      // Notification settings must not prevent the existing foreground SMS workflow.
+    }
   }
 
   void signOut() {
@@ -75,8 +151,9 @@ class OtpApi {
     } on OtpApiException {
       rethrow;
     } catch (_) {
-      throw const OtpApiException(
-          'Bağlantı kurulamadı. USB bağlantısını ve API sunucusunu kontrol edin.');
+      throw OtpApiException(usingRemoteServer
+          ? 'Sunucuya bağlanılamadı. API adresini ve internet bağlantısını kontrol edin.'
+          : 'Bağlantı kurulamadı. USB bağlantısını ve API sunucusunu kontrol edin.');
     }
   }
 
@@ -180,4 +257,24 @@ class SmsClaimedJob {
         leaseToken = json['leaseToken'] as String;
   final int id, partCount;
   final String kind, phone, message, leaseToken;
+}
+
+class SentOtp {
+  SentOtp.fromJson(Map<String, dynamic> json)
+      : id = json['id'] as int,
+        region = json['region'] as String,
+        sourceId = json['sourceId'] as int,
+        phone = json['phone'] as String,
+        code = json['code'] as String,
+        state = json['state'] as String,
+        errorCode = json['errorCode'] as String? ?? '',
+        finishedAt =
+            DateTime.tryParse(json['finishedAt']?.toString() ?? '')?.toLocal(),
+        canRetry = json['canRetry'] as bool? ?? false;
+  final int id, sourceId;
+  final String region, phone, code, state, errorCode;
+  final DateTime? finishedAt;
+  final bool canRetry;
+  bool get sent => state == 'sent';
+  bool get failed => state == 'failed';
 }
