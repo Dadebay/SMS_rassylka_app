@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = "com.gurbanov.tous"
 REMOTE = "/data/local/tmp/atelyam_sms_device_token"
 

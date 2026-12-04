@@ -5,11 +5,11 @@ OTP kodlarını, SMS alabilecek kayıtlı kullanıcıları ve toplu SMS sırası
 
 ## Yerel kurulum
 
-VS Code'da `sms-app` klasörünü açın, Android telefonu seçin ve **ATELYAM OTP**
+VS Code'da `mobile/sms` klasörünü açın, Android telefonu seçin ve **ATELYAM OTP**
 çalıştırma yapılandırmasıyla F5'e basın. Eski `legacy/` kaynakları aktif
 uygulamaya ait değildir; analiz dışında tutulur.
 
-`Atelyam_full` klasöründe API ve PostgreSQL'i başlatın:
+İki üstteki `Atelyam_full` klasöründe API ve PostgreSQL'i başlatın:
 
 ```sh
 docker compose up -d db api
@@ -86,6 +86,8 @@ adrese yönlendirilmez.
 
 - OTP kodları önceliklidir. Yalnızca son 10 dakikada oluşturulan, henüz kullanılmamış
   ve gönderilmemiş kodlar sıraya alınır. Eski veritabanı kopyasındaki kodlar gönderilmez.
+  Yönetici panelinden açıkça yeniden gönderme istendiğinde, güncel ve kullanılmamış
+  kod için yeni bir 10 dakikalık gönderim süresi başlar.
 - Toplu SMS, kampanya oluşturulduğunda geçerli ve aktif kullanıcı numaralarının
   sabit bir listesini alır. TM numaraları `+993`, UZ numaraları `+998` ile yazılır.
 - Toplu mesaj en fazla 320 UTF-16 kod birimi ve 5 SMS parçasıdır. Telefon,
