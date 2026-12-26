@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:atelyam_otp/atelyam_otp/api.dart';
 import 'package:atelyam_otp/atelyam_otp/sms_runner.dart';
@@ -58,5 +59,36 @@ void main() {
     await runner.start();
     expect(claims.length, 2);
     expect(claims.last.query, isEmpty);
+  });
+
+  test('entering the app queues only unsent codes of the last week', () async {
+    final resent = <String>[];
+    Map<String, dynamic> code(int id, String state, Duration age, {bool canRetry = true}) => {
+          'id': id, 'region': 'TM', 'sourceId': id, 'phone': '+99361000000', 'code': '0000',
+          'state': state, 'canRetry': canRetry,
+          'finishedAt': DateTime.now().subtract(age).toUtc().toIso8601String(),
+        };
+    final api = OtpApi(client: MockClient((request) async {
+      if (request.url.path.endsWith('/resend')) {
+        resent.add(request.url.path.split('/').reversed.elementAt(1));
+        // One conflict must not stop the others.
+        return http.Response('{"error":"busy"}', resent.length == 1 ? 409 : 200);
+      }
+      return http.Response(jsonEncode({
+        'items': [
+          code(1, 'waiting', const Duration(hours: 2)),
+          code(2, 'waiting', const Duration(hours: 25)),
+          code(3, 'failed', const Duration(hours: 1)),
+          code(4, 'unknown', const Duration(days: 2)),
+          code(5, 'failed', const Duration(hours: 1), canRetry: false),
+          code(6, 'sent', const Duration(days: 2), canRetry: false),
+          code(7, 'waiting', const Duration(days: 8)),
+        ],
+      }), 200);
+    }));
+    addTearDown(api.close);
+    expect(await api.initialize(), isTrue);
+    expect(await queueUnsentOtps(api), 2);
+    expect(resent, ['2', '3', '4']);
   });
 }

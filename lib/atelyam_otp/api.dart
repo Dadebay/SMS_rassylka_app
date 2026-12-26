@@ -259,6 +259,30 @@ class SmsClaimedJob {
   final String kind, phone, message, leaseToken;
 }
 
+/// Puts codes from the last week that never went out back in the sending queue.
+/// Waiting codes younger than a day are skipped: the server already offers
+/// them, and queueing one while it is being sent would send it twice.
+Future<int> queueUnsentOtps(OtpApi api) async {
+  final data = await api.get('/sms/otps?limit=50&offset=0');
+  final now = DateTime.now();
+  var queued = 0;
+  for (final json in data['items'] as List) {
+    final item = SentOtp.fromJson(json as Map<String, dynamic>);
+    final at = item.finishedAt;
+    if (item.sent || !item.canRetry || at == null) continue;
+    final age = now.difference(at);
+    if (age > const Duration(days: 7) || (item.waiting && age < const Duration(days: 1))) continue;
+    try {
+      await api.post('/sms/otps/${item.region}/${item.sourceId}/resend', {});
+      queued++;
+    } on OtpApiException {
+      if (!api.signedIn) rethrow;
+      // Already being sent or replaced by a newer code; go on with the others.
+    }
+  }
+  return queued;
+}
+
 class SentOtp {
   SentOtp.fromJson(Map<String, dynamic> json)
       : id = json['id'] as int,
@@ -277,4 +301,5 @@ class SentOtp {
   final bool canRetry;
   bool get sent => state == 'sent';
   bool get failed => state == 'failed';
+  bool get waiting => state == 'waiting';
 }

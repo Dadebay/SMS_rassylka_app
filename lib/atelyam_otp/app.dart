@@ -204,6 +204,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
   bool otpHasMore = false;
   bool userHasMore = false;
   bool loadingOtp = false;
+  bool queueingUnsent = false;
   bool loadingUsers = false;
   bool usersLoaded = false;
   int usersRequestVersion = 0;
@@ -233,7 +234,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
       loadOtps(reset: true);
     });
     runner.addListener(_runnerChanged);
-    loadDashboard();
+    _sendUnsentOtps();
     loadOtps(reset: true);
     _scheduleRefresh();
     _loadRefreshSeconds();
@@ -301,7 +302,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _loadNotificationStatus();
       _scheduleRefresh();
-      loadDashboard();
+      _sendUnsentOtps();
       if (tab == 0) loadOtps(reset: true);
       runner.resumeIfWaiting();
     } else {
@@ -328,6 +329,20 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
     final text = error is OtpApiException ? error.message : 'İşlem tamamlanamadı.';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: const Color(0xFF9A4B37)));
     if (!widget.api.signedIn) widget.onAuthLost();
+  }
+
+  /// Entering the app sends what is left; loadDashboard starts the sending.
+  Future<void> _sendUnsentOtps() async {
+    if (queueingUnsent) return;
+    queueingUnsent = true;
+    try {
+      if (await queueUnsentOtps(widget.api) > 0) await loadOtps(reset: true);
+    } catch (_) {
+      // loadDashboard below shows the connection problem.
+    } finally {
+      queueingUnsent = false;
+    }
+    await loadDashboard();
   }
 
   Future<void> loadDashboard() async {
@@ -821,13 +836,13 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: Colors.white, border: Border.all(color: _line), borderRadius: BorderRadius.circular(16)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Arka plan bildirimleri', style: TextStyle(color: _forest, fontSize: 14, fontWeight: FontWeight.w700)),
+              const Text('Otomatik gönderim', style: TextStyle(color: _forest, fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 5),
               Text(notificationsEnabled == false
-                  ? 'Bekleyen SMS olduğunda haber almak için bildirimleri açın.'
+                  ? 'Kodların uygulama kapalıyken de gitmesi için bildirimleri açın.'
                   : batteryUnrestricted == false
-                      ? 'Kilit ekranında zamanında haber almak için arka plan erişimine izin verin. Pil kullanımı artabilir.'
-                      : 'Bekleyen SMS olunca bildirim gelir. Dokunup uygulamayı açabilirsiniz.',
+                      ? 'Kodların ekran kilitliyken de gitmesi için arka plan erişimine izin verin. Pil kullanımı artabilir.'
+                      : 'OTP kodları uygulama kapalıyken de kendiliğinden gönderilir. Toplu SMS için uygulamayı açın.',
                   style: const TextStyle(color: _muted, fontSize: 12, height: 1.4)),
               if (notificationsEnabled == false || batteryUnrestricted == false)
                 TextButton(onPressed: _configureNotifications,
@@ -837,7 +852,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
           const SizedBox(height: 18),
         ],
         Row(children: [
-          const Expanded(child: Text('Gönderilen kodlar', style: TextStyle(color: _forest, fontSize: 23, fontWeight: FontWeight.w700))),
+          const Expanded(child: Text('OTP kodları', style: TextStyle(color: _forest, fontSize: 23, fontWeight: FontWeight.w700))),
           PopupMenuButton<int>(
             tooltip: 'OTP yenileme aralığı',
             initialValue: refreshSeconds,
@@ -879,7 +894,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
         const SizedBox(height: 18),
         if (loadingOtp && otps.isEmpty) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
         if (!loadingOtp && otps.isEmpty)
-          const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: Text('Henüz gönderilen kod yok.', style: TextStyle(color: _muted, fontSize: 13)))),
+          const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: Text('Henüz kod yok.', style: TextStyle(color: _muted, fontSize: 13)))),
         for (final item in otps) _otpRow(item),
         if (otpHasMore) Center(child: TextButton(onPressed: loadingOtp ? null : () => loadOtps(reset: false), child: const Text('Daha fazla göster'))),
       ]),
@@ -920,7 +935,9 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                     ? 'Gönderildi'
                     : item.failed
                         ? 'Hata'
-                        : 'Belirsiz',
+                        : item.waiting
+                            ? 'Bekliyor'
+                            : 'Belirsiz',
                 color: color),
             if (item.code.isNotEmpty) ...[
               const SizedBox(height: 5),
@@ -935,7 +952,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
             decoration: BoxDecoration(color: color.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)),
             child: Row(children: [
               Expanded(
-                  child: Text(item.state == 'unknown' && item.errorCode.isEmpty ? _errorText('SMS_UNKNOWN') : _errorText(item.errorCode),
+                  child: Text(item.waiting ? 'Henüz gönderilmedi' : item.state == 'unknown' && item.errorCode.isEmpty ? _errorText('SMS_UNKNOWN') : _errorText(item.errorCode),
                       style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600))),
               if (item.canRetry)
                 FilledButton.icon(
@@ -943,7 +960,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                     icon: isRetrying
                         ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const HugeIcon(icon: HugeIcons.strokeRoundedRefresh, size: 15),
-                    label: const Text('Tekrar gönder'),
+                    label: Text(item.waiting ? 'Gönder' : 'Tekrar gönder'),
                     style: FilledButton.styleFrom(
                         backgroundColor: color,
                         minimumSize: const Size(0, 38),
@@ -951,7 +968,7 @@ class _SmsHomeState extends State<SmsHome> with WidgetsBindingObserver {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                         textStyle: const TextStyle(fontFamily: 'Gilroy', fontSize: 12, fontWeight: FontWeight.w700)))
               else
-                const Text('Kod artık geçerli değil', style: TextStyle(color: _muted, fontSize: 11)),
+                Text(item.waiting ? 'Gönderiliyor' : 'Kod artık geçerli değil', style: const TextStyle(color: _muted, fontSize: 11)),
             ]),
           ),
         ],

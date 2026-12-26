@@ -15,10 +15,11 @@ import android.os.PowerManager
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** Reads counts only. Claiming jobs and sending SMS remain with the foreground runner. */
+/** Sends waiting OTP codes while the app is not on screen. Campaigns remain with the foreground runner. */
 class SmsQueueMonitorService : Service() {
     companion object {
         const val MONITOR_ID = 2101
@@ -161,18 +162,87 @@ class SmsQueueMonitorService : Service() {
     private fun checkQueue(server: String) {
         val token = filesDir.resolve("atelyam_sms_device_token").readText().trim()
         if (token.length != 43) { stopSelf(); return }
-        val connection = URI("$server/api/admin/sms/dashboard").toURL().openConnection() as HttpURLConnection
+        val data = request(server, token, "GET", "dashboard") ?: return
+        var otp = data.getInt("pendingOtp").coerceAtLeast(0)
+        val campaign = data.optJSONObject("campaign")
+        val sms = if (campaign?.optString("state") == "active")
+            campaign.optInt("pending", 0).coerceAtLeast(0) else 0
+        // Discard responses from the old server or while the app is reopening.
+        if (destroyed || preferences.getString("queue_monitor_url", "") != server) return
+        lastSuccess = System.currentTimeMillis()
+        status("Kuyruk izleniyor")
+        if (otp > 0 && !appVisible && SmsSender.allowed(this) && sendOtps(server, token)) otp = 0
+        if (appVisible || otp + sms == 0) { clearPending(); return }
+        val key = "$otp:$sms:${if (sms > 0) campaign?.optString("id") else ""}"
+        if (key == lastPendingKey) return
+        val details = buildList {
+            if (otp > 0) add("$otp OTP")
+            if (sms > 0) add("$sms kampanya mesajı")
+        }.joinToString(" · ")
+        val alreadyVisible = notifications.activeNotifications.any { it.id == PENDING_ID }
+        notifications.notify(PENDING_ID, notification(PENDING_CHANNEL)
+            .setContentTitle("Gönderilmeyi bekleyen SMS var")
+            .setContentText("$details. Göndermek için uygulamayı açın.")
+            .setStyle(Notification.BigTextStyle().bigText("$details. Göndermek için uygulamayı açın."))
+            .setNumber(otp + sms).setAutoCancel(true).setOnlyAlertOnce(alreadyVisible)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setPriority(Notification.PRIORITY_HIGH).build())
+        lastPendingKey = key
+    }
+
+    /** Returns true when no code is left, false when the rest must wait. */
+    private fun sendOtps(server: String, token: String): Boolean {
+        while (!destroyed && !appVisible && preferences.getString("queue_monitor_url", "") == server) {
+            val claim = request(server, token, "POST", "claim?kind=otp", JSONObject()) ?: return false
+            val job = claim.optJSONObject("job") ?: return claim.isNull("nextAvailableAt")
+            var code = "SMS_UNKNOWN"
+            val finished = CountDownLatch(1)
+            SmsSender.send(this, job.getString("phone"), job.getString("message"), job.getInt("partCount")) { result, _ ->
+                code = result
+                finished.countDown()
+            }
+            finished.await()
+            // As in the app, an uncertain send is left for the server to resolve when the lease ends.
+            if (code == "SMS_UNKNOWN") continue
+            val result = JSONObject().put("leaseToken", job.getString("leaseToken"))
+                .put("sent", code == "SENT").put("errorCode", if (code == "SENT") "" else code)
+            report(server, token, job.getLong("id"), result)
+        }
+        return false
+    }
+
+    /** A lost result would make the server send the same code again, so try a few times. */
+    private fun report(server: String, token: String, id: Long, result: JSONObject) {
+        for (attempt in 1..3) {
+            try {
+                request(server, token, "POST", "jobs/$id/result", result)
+                return
+            } catch (e: Exception) {
+                if (attempt == 3 || destroyed) throw e
+                Thread.sleep(2_000)
+            }
+        }
+    }
+
+    /** Returns null after stopping the service when the device is no longer authorized. */
+    private fun request(server: String, token: String, method: String, path: String, payload: JSONObject? = null): JSONObject? {
+        val connection = URI("$server/api/admin/sms/$path").toURL().openConnection() as HttpURLConnection
         try {
-            connection.requestMethod = "GET"
+            connection.requestMethod = method
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
+            connection.readTimeout = 20_000
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Accept", "application/json")
+            if (payload != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(payload.toString().toByteArray()) }
+            }
             if (connection.responseCode == 401 || connection.responseCode == 403) {
                 clearPending()
                 stopSelf()
-                return
+                return null
             }
             check(connection.responseCode == 200)
             val body = connection.inputStream.bufferedReader().use { reader ->
@@ -186,31 +256,7 @@ class SmsQueueMonitorService : Service() {
                 }
                 result.toString()
             }
-            val data = JSONObject(body)
-            val otp = data.getInt("pendingOtp").coerceAtLeast(0)
-            val campaign = data.optJSONObject("campaign")
-            val sms = if (campaign?.optString("state") == "active")
-                campaign.optInt("pending", 0).coerceAtLeast(0) else 0
-            // Discard responses from the old server or while the app is reopening.
-            if (destroyed || preferences.getString("queue_monitor_url", "") != server) return
-            lastSuccess = System.currentTimeMillis()
-            status("Kuyruk izleniyor")
-            if (appVisible || otp + sms == 0) { clearPending(); return }
-            val key = "$otp:$sms:${if (sms > 0) campaign?.optString("id") else ""}"
-            if (key == lastPendingKey) return
-            val details = buildList {
-                if (otp > 0) add("$otp OTP")
-                if (sms > 0) add("$sms kampanya mesajı")
-            }.joinToString(" · ")
-            val alreadyVisible = notifications.activeNotifications.any { it.id == PENDING_ID }
-            notifications.notify(PENDING_ID, notification(PENDING_CHANNEL)
-                .setContentTitle("Gönderilmeyi bekleyen SMS var")
-                .setContentText("$details. Göndermek için uygulamayı açın.")
-                .setStyle(Notification.BigTextStyle().bigText("$details. Göndermek için uygulamayı açın."))
-                .setNumber(otp + sms).setAutoCancel(true).setOnlyAlertOnce(alreadyVisible)
-                .setCategory(Notification.CATEGORY_REMINDER)
-                .setPriority(Notification.PRIORITY_HIGH).build())
-            lastPendingKey = key
+            return JSONObject(body)
         } finally {
             connection.disconnect()
         }
